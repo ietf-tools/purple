@@ -44,6 +44,17 @@ Based on https://tailwindui.com/components/application-ui/lists/feeds#component-
             name="circum:edit"
             class="w-5 h-5 no-underline text-gray-600 hover:text-indigo-900 cursor-pointer" />
         </button>
+        <button
+          type="button"
+          aria-label="Delete"
+          class="border-0 ml-2"
+          v-show="!isEditing"
+          :disabled="isDeleting"
+          @click="handleDeleteApprovalLogMessage">
+          <Icon
+            name="uil:trash"
+            class="w-5 h-5 no-underline text-gray-600 hover:text-red-700 cursor-pointer" />
+        </button>
       </div>
     </div>
     <p v-if="!isEditing" class="text-sm leading-6 text-gray-500 whitespace-pre-wrap">
@@ -91,6 +102,7 @@ const props = defineProps<Props>()
 
 const isEditing = ref(false)
 const isUpdating = ref(false)
+const isDeleting = ref(false)
 
 const editApprovalLogMessage = ref(props.approvalLogMessage.logMessage)
 
@@ -134,5 +146,27 @@ const handleUpdateApprovalLogMessage = async () => {
     snackbarForErrors({ snackbar, error, defaultTitle: 'Problem updating comment' })
   }
   isUpdating.value = false
+}
+
+const handleDeleteApprovalLogMessage = async () => {
+  if (!confirm('Really delete this approval log message?')) {
+    return
+  }
+  isDeleting.value = true
+  try {
+    await api.documentsApprovalLogsDestroy({
+      draftName: props.draftName,
+      id: props.approvalLogMessage.id!
+    })
+    snackbar.add({
+      type: 'success',
+      title: 'Approval log message deleted',
+      text: ''
+    })
+    await props.reload()
+  } catch (error: unknown) {
+    snackbarForErrors({ snackbar, error, defaultTitle: 'Problem deleting approval log message' })
+  }
+  isDeleting.value = false
 }
 </script>
