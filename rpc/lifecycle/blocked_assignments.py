@@ -121,6 +121,22 @@ def get_block_reasons(rfc: RfcToBe) -> set[str]:
             reasons.add(BlockingReason.ACTION_HOLDER_ACTIVE)
         if rfc.finalapproval_set.active().exists():
             reasons.add(BlockingReason.FINAL_APPROVAL_PENDING)
+        elif rfc.finalapproval_set.exists():
+            # All approvals are in. Wait for any document this draft normatively
+            # references that is in the queue without all of its approvals or
+            # with an active action holder.
+            for ref in rfc.rpcrelateddocument_set.filter(relationship="refqueue"):
+                target = ref.target_rfctobe
+                if (
+                    target is not None
+                    and target.disposition_id in DispositionName.ACTIVE_SLUGS
+                    and (
+                        not target.finalapproval_set.exists()
+                        or target.finalapproval_set.active().exists()
+                        or target.actionholder_set.active().exists()
+                    )
+                ):
+                    reasons.add(BlockingReason.REFQUEUE_PUBLISH_INCOMPLETE)
         return reasons
 
     # Gate 5: Blocks publishing

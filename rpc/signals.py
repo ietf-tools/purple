@@ -42,6 +42,12 @@ def actionholder_changed(sender, instance: ActionHolder, **kwargs):
     if rfc is None and instance.target_document is not None:
         rfc = RfcToBe.objects.filter(draft=instance.target_document).first()
     defer_apply(rfc)
+    # Re-evaluate any RFC that has this rfc as a refqueue target
+    if rfc:
+        for related in RpcRelatedDocument.objects.filter(
+            target_rfctobe=rfc, relationship="refqueue"
+        ):
+            defer_apply(related.source)
 
 
 @receiver([post_save, post_delete], sender=RpcRelatedDocument)
@@ -57,7 +63,14 @@ def cluster_member_changed(sender, instance: ClusterMember, **kwargs):
 
 @receiver([post_save, post_delete], sender=FinalApproval)
 def final_approval_changed(sender, instance: FinalApproval, **kwargs):
-    defer_apply(getattr(instance, "rfc_to_be", None))
+    rfc = getattr(instance, "rfc_to_be", None)
+    defer_apply(rfc)
+    # Re-evaluate any RFC that has this rfc as a refqueue target
+    if rfc:
+        for related in RpcRelatedDocument.objects.filter(
+            target_rfctobe=rfc, relationship="refqueue"
+        ):
+            defer_apply(related.source)
 
 
 @receiver(m2m_changed, sender=RfcToBe.labels.through)
