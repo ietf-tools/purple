@@ -1,3 +1,5 @@
+# Copyright The IETF Trust 2026, All Rights Reserved
+
 from django.db import migrations
 
 STREAM_NAMES = [
