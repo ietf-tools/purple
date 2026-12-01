@@ -4,13 +4,11 @@ export const AUTH_PATH = '/auth'
 
 export const testIsAuthRoute = (path: string) => path.startsWith(AUTH_PATH)
 
+type DocumentPathInput = Pick<ResolvedQueueItem, 'name' | 'rfcNumber'> &
+  Partial<Pick<ResolvedQueueItem, 'disposition'>>
+
 // Published RFCs and RFCs without a draft are opened by RFC number, others by draft name.
-export const documentPathBuilder = (
-  document: Pick<ResolvedQueueItem, 'name'> & {
-    rfcNumber?: number | null
-    disposition?: string
-  }
-) =>
+export const documentPathBuilder = (document: DocumentPathInput) =>
   document.rfcNumber && (document.disposition === 'published' || !document.name)
     ? `/docs/rfc${document.rfcNumber}/`
     : `/docs/${document.name}/`
