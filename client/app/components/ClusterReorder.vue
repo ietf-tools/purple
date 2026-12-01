@@ -1,7 +1,10 @@
 <template>
   <BaseCard>
     <template #header>
-      <CardHeader :title="`Cluster-Members C${props.cluster.number}`" :description="orderSetText">
+      <CardHeader :title="`Cluster-Members C${props.cluster.number}`">
+        <template v-if="orderSetText" #description>
+          <strong>{{ orderSetText }}</strong>
+        </template>
         <template #actions>
           <Icon
             v-if="queueStatus === 'pending'"
