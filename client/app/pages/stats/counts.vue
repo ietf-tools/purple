@@ -142,10 +142,10 @@
               </tr>
               <tr>
                 <th scope="row" class="py-2 pl-6 pr-3 text-left font-normal">
-                  Docs in queue during period
+                  Docs in queue at end of period
                 </th>
                 <td v-for="p in periods" :key="p.label" class="px-3 py-2 text-right tabular-nums">
-                  {{ int(p.docsInQueue) }}
+                  {{ int(p.docsInQueueEnd) }}
                 </td>
               </tr>
               <tr v-for="row in shareRows" :key="`share-${row.label}`">
@@ -153,7 +153,7 @@
                   {{ row.label }}
                 </th>
                 <td v-for="p in periods" :key="p.label" class="px-3 py-2 text-right tabular-nums">
-                  {{ share(row.get(p), p.docsInQueue) }}
+                  {{ share(row.get(p), p.docsInQueueEnd) }}
                 </td>
               </tr>
             </tbody>
@@ -274,7 +274,7 @@ type ShareRow = {
   get: (p: QueueCountStatPeriod) => number
 }
 
-// Share of the docs in the queue during the period.
+// Share of the docs in the queue at the end of the period.
 const share = (n: number, total: number) =>
   total ? `${int(n)} (${Math.round((n / total) * 100)}%)` : '—'
 

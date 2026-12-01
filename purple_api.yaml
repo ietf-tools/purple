@@ -6192,7 +6192,7 @@ components:
           type: number
           format: double
           nullable: true
-        docs_in_queue:
+        docs_in_queue_end:
           type: integer
         docs_in_cluster:
           type: integer
@@ -6212,7 +6212,7 @@ components:
         - docs_entered
         - docs_entered_missing_ref
         - docs_in_cluster
-        - docs_in_queue
+        - docs_in_queue_end
         - end
         - label
         - label_counts

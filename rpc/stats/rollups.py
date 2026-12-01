@@ -674,8 +674,8 @@ def queue_counts_rollup(
     starts at the first ``final_review_editor`` assignment or, before the
     transition, the first legacy AUTH48 label, whichever is earlier.
 
-    Also counts, among docs in the queue during the period, those in a cluster
-    and, for each label in use, those that carried it while in the queue. Cluster
+    Also counts, among docs in the queue at the end of the period, those in a
+    cluster and, for each label in use, those carrying it at that time. Cluster
     membership is dated from the cluster history.
     """
     now = now or timezone.now()
@@ -812,6 +812,7 @@ def queue_counts_rollup(
         pages_at_start = rfcs_published = pages_published = pages_to_edit = 0
         pages_blocked_end = pages_in_progress_end = 0
         docs_blocked_entire = rest = 0
+        docs_in_queue_end = 0
         docs_in_cluster = 0
         label_counts = {label.pk: 0 for label in used_labels}
         pct_sum = 0.0
@@ -858,6 +859,14 @@ def queue_counts_rollup(
                     pages_blocked_end += end_pages
                 else:
                     pages_in_progress_end += end_pages
+                docs_in_queue_end += 1
+                if covered_at(
+                    cluster_intervals.get(draft_by_doc[d["pk"]], []), eff_end
+                ):
+                    docs_in_cluster += 1
+                for lpk, spans in used_label_intervals.get(d["pk"], {}).items():
+                    if covered_at(spans, eff_end):
+                        label_counts[lpk] += 1
             # Member of the period: in the queue at some point within it.
             if enq <= eff_end and (pub is None or pub >= start):
                 in_queue = (
@@ -865,20 +874,6 @@ def queue_counts_rollup(
                 ).total_seconds()
                 if in_queue <= 0:
                     continue
-                in_queue_start = max(enq, start)
-                in_queue_end = min(pub or eff_end, eff_end)
-                if (
-                    overlap_seconds(
-                        cluster_intervals.get(draft_by_doc[d["pk"]], []),
-                        in_queue_start,
-                        in_queue_end,
-                    )
-                    > 0
-                ):
-                    docs_in_cluster += 1
-                for lpk, spans in used_label_intervals.get(d["pk"], {}).items():
-                    if overlap_seconds(spans, in_queue_start, in_queue_end) > 0:
-                        label_counts[lpk] += 1
                 blocked = overlap_seconds(
                     blocked_intervals.get(d["pk"], []), start, eff_end
                 )
@@ -914,7 +909,7 @@ def queue_counts_rollup(
                 ),
                 "avg_weeks_to_final_review": _mean_weeks(to_final_review_seconds),
                 "avg_weeks_in_queue": _mean_weeks(to_publish_seconds),
-                "docs_in_queue": rest + docs_blocked_entire,
+                "docs_in_queue_end": docs_in_queue_end,
                 "docs_in_cluster": docs_in_cluster,
                 "label_counts": [
                     {"slug": label.slug, "count": label_counts[label.pk]}
