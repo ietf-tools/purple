@@ -34,11 +34,13 @@ from .rollups import (
 from .test_helpers import (
     apply_label_over,
     backdate_creation,
+    block_over,
     dt,
     make_assignment,
     missing_ref_over,
     missing_ref_upgraded,
 )
+from .timeline import TRANSITION_DATE
 
 
 class PeriodWindowTests(SimpleTestCase):
@@ -126,11 +128,7 @@ class QueueRollupTests(TestCase):
             "first_editor",
             [(dt(2026, 6, 1), "assigned"), (dt(2026, 6, 11), "done")],
         )
-        make_assignment(
-            rfc,
-            "blocked",
-            [(dt(2026, 6, 15), "in_progress"), (dt(2026, 6, 18), "done")],
-        )
+        block_over(rfc, dt(2026, 6, 15), dt(2026, 6, 18))
         return rfc
 
     def test_per_role_breakdown_and_totals(self):
@@ -144,8 +142,8 @@ class QueueRollupTests(TestCase):
         by_role = {r["role"]: r for r in june["by_role"]}
         assert by_role["first_editor"]["is_blocked"] is False
         assert by_role["first_editor"]["seconds"] == 10 * 24 * 3600
-        assert by_role["blocked"]["is_blocked"] is True
-        assert by_role["blocked"]["seconds"] == 3 * 24 * 3600
+        assert by_role["Manual Hold"]["is_blocked"] is True
+        assert by_role["Manual Hold"]["seconds"] == 3 * 24 * 3600
         assert june["legacy_included"] is False
 
     def test_time_is_per_period_not_cumulative(self):
@@ -196,12 +194,6 @@ class QueueRollupTests(TestCase):
     def test_blocked_time_itemised_by_reason_in_stats(self):
         rfc = RfcToBeFactory()
         backdate_creation(rfc, dt(2026, 1, 1))
-        # A blocked assignment whose time is itemised by reason below.
-        make_assignment(
-            rfc,
-            "blocked",
-            [(dt(2026, 6, 1), "in_progress"), (dt(2026, 6, 30), "done")],
-        )
         author, _ = BlockingReason.objects.get_or_create(
             slug="label_author_input_required",
             defaults={"name": "Author Input Required"},
@@ -224,42 +216,56 @@ class QueueRollupTests(TestCase):
         )
         june = queue_rollup("month", 2, self.now)[0]
         by_role = {r["role"]: r for r in june["by_role"]}
-        # The single "blocked" category is replaced by per-reason categories,
-        # and the blocked time no reason explains becomes "blocked (other)".
+        # Blocked time is one category per reason.
         assert "blocked" not in by_role
         assert by_role[author.name]["is_blocked"] is True
         assert by_role[author.name]["seconds"] == 10 * 24 * 3600
         assert by_role[holder.name]["seconds"] == 5 * 24 * 3600
-        # Blocked assignment spans June 1-30 (29d); reasons explain 15d, so the
-        # remaining 14d is "blocked (other)" and the total is the full 29d.
-        assert by_role["blocked (other)"]["is_blocked"] is True
-        assert by_role["blocked (other)"]["seconds"] == 14 * 24 * 3600
-        assert june["total_blocked_seconds"] == 29 * 24 * 3600
+        assert june["total_blocked_seconds"] == 15 * 24 * 3600
 
-    def test_blocking_reason_clipped_to_blocked_assignment(self):
-        # A reason record that overruns the blocked assignment is clipped to it,
-        # so it can't credit blocked time the doc wasn't actually blocked for.
+    def test_overlapping_reasons_count_once_in_total(self):
+        rfc = RfcToBeFactory()
+        backdate_creation(rfc, dt(2026, 1, 1))
+        block_over(rfc, dt(2026, 6, 1), dt(2026, 6, 21))
+        block_over(
+            rfc,
+            dt(2026, 6, 11),
+            dt(2026, 6, 26),
+            slug="actionholder_active",
+            name="Waiting for Action Holder",
+        )
+        june = queue_rollup("month", 2, self.now)[0]
+        by_role = {r["role"]: r for r in june["by_role"]}
+        # Each reason keeps its full time; the total counts June 1-26 once.
+        assert by_role["Manual Hold"]["seconds"] == 20 * 24 * 3600
+        assert by_role["Waiting for Action Holder"]["seconds"] == 15 * 24 * 3600
+        assert june["total_blocked_seconds"] == 25 * 24 * 3600
+
+    def test_blocked_assignment_is_not_counted(self):
+        # A blocked assignment without a reason row adds no blocked time.
         rfc = RfcToBeFactory()
         backdate_creation(rfc, dt(2026, 1, 1))
         make_assignment(
             rfc,
             "blocked",
-            [(dt(2026, 6, 1), "in_progress"), (dt(2026, 6, 15), "done")],  # 14 days
-        )
-        reason, _ = BlockingReason.objects.get_or_create(
-            slug="label_author_input_required",
-            defaults={"name": "Author Input Required"},
-        )
-        RfcToBeBlockingReason.objects.create(
-            rfc_to_be=rfc,
-            reason=reason,
-            since_when=dt(2026, 6, 1),
-            resolved=dt(2026, 6, 30),  # overruns to 30
+            [(dt(2026, 6, 1), "in_progress"), (dt(2026, 6, 15), "done")],
         )
         june = queue_rollup("month", 2, self.now)[0]
-        by_role = {r["role"]: r for r in june["by_role"]}
-        assert by_role[reason.name]["seconds"] == 14 * 24 * 3600  # clipped, not 29
-        assert june["total_blocked_seconds"] == 14 * 24 * 3600
+        assert june["by_role"] == []
+        assert june["total_blocked_seconds"] == 0
+
+    def test_blocking_reason_clipped_at_transition(self):
+        # Before the transition blocked time comes from legacy labels, so a
+        # reason row starting earlier counts only from the transition.
+        rfc = RfcToBeFactory()
+        backdate_creation(rfc, dt(2026, 1, 1))
+        block_over(rfc, dt(2026, 5, 10), dt(2026, 6, 10))
+        may, june = queue_rollup("month", 3, self.now)[:2]
+        assert (
+            may["total_blocked_seconds"]
+            == (dt(2026, 6, 1) - TRANSITION_DATE).total_seconds()
+        )
+        assert june["total_blocked_seconds"] == 9 * 24 * 3600
 
     def test_withdrawn_docs_excluded(self):
         self._doc_with_work(disposition_slug="withdrawn")
@@ -358,11 +364,7 @@ class QueueCountsRollupTests(TestCase):
         )
         # D: in queue since May, blocked the entire month (went to edit at entry).
         d = self._doc(dt(2026, 5, 1), pages=8)
-        make_assignment(
-            d,
-            "blocked",
-            [(dt(2026, 5, 25), "in_progress"), (dt(2026, 7, 5), "done")],
-        )
+        block_over(d, dt(2026, 5, 25), dt(2026, 7, 5))
 
         june = queue_counts_rollup("month", 2, self.now)[0]
         assert june["label"] == "2026-06"
@@ -455,9 +457,7 @@ class QueueCountsRollupTests(TestCase):
         # A: 4 weeks from enqueue to final review, 1 of them blocked -> 3 weeks.
         # After the transition, as assignments before it are not counted.
         a = self._doc(dt(2026, 5, 25))
-        make_assignment(
-            a, "blocked", [(dt(2026, 6, 1), "in_progress"), (dt(2026, 6, 8), "done")]
-        )
+        block_over(a, dt(2026, 6, 1), dt(2026, 6, 8))
         make_assignment(a, "final_review_editor", [(dt(2026, 6, 22), "in_progress")])
         # B: 4 weeks to final review, never blocked.
         b = self._doc(dt(2026, 5, 18))

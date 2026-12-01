@@ -4,7 +4,7 @@
 These directly unit-test the functions whose logic is standalone and easy to get
 wrong at the boundaries: clip, merge_intervals, split_runs_by_intervals,
 overlap_seconds, first_clear_after, and active_runs. The remaining public
-functions (subtract_intervals, intersect_intervals, covered_at) and the private
+functions (subtract_intervals, covered_at) and the private
 _merge_open_intervals are thin set operations exercised end-to-end by the
 timeline and rollups suites, whose expected values would break if they were
 wrong; they are not re-tested in isolation here.

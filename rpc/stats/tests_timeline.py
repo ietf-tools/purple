@@ -2,14 +2,21 @@
 """Tests for rpc.stats.timeline (per-document reconstruction) and the
 document-timeline endpoint."""
 
+import datetime
+
 from django.contrib.auth import get_user_model
 from django.test import TestCase
 from django.urls import reverse
+from django.utils import timezone
 
 from ..factories import (
+    AssignmentFactory,
+    DispositionNameFactory,
     LabelFactory,
     RfcToBeFactory,
+    RpcRoleFactory,
 )
+from ..lifecycle.blocked_assignments import apply_blocked_assignment_for_rfc
 from ..models import (
     BlockingReason,
     RfcToBeBlockingReason,
@@ -17,6 +24,7 @@ from ..models import (
 from . import timeline
 from .test_helpers import (
     apply_label_over,
+    block_over,
     dt,
     make_assignment,
 )
@@ -66,11 +74,7 @@ class AssignmentTimelineTests(TestCase):
             "first_editor",
             [(dt(2026, 6, 1), "assigned"), (dt(2026, 6, 11), "done")],
         )
-        make_assignment(
-            rfc,
-            "blocked",
-            [(dt(2026, 6, 15), "in_progress"), (dt(2026, 6, 18), "done")],
-        )
+        block_over(rfc, dt(2026, 6, 15), dt(2026, 6, 18))
         blocked, working = document_intervals(rfc, self.now)
         assert working == [(dt(2026, 6, 1), dt(2026, 6, 11))]
         assert blocked == [(dt(2026, 6, 15), dt(2026, 6, 18))]
@@ -209,6 +213,40 @@ class AssignmentTimelineTests(TestCase):
         assert (dt(2026, 6, 10), dt(2026, 6, 20)) in blocked
         assert (dt(2026, 6, 1), dt(2026, 6, 10)) in work
         assert (dt(2026, 6, 20), dt(2026, 8, 1)) in work
+
+
+class BlockedSourcesTests(TestCase):
+    def test_reason_rows_match_blocked_assignment(self):
+        # The lifecycle records a block as reason rows and as a blocked
+        # assignment; both must give the same blocked time.
+        rfc = RfcToBeFactory(disposition=DispositionNameFactory(slug="in_progress"))
+        AssignmentFactory(
+            rfc_to_be=rfc,
+            role=RpcRoleFactory(slug="first_editor"),
+            state="in_progress",
+            person=None,
+        )
+        label = LabelFactory(slug="author-input-required")
+        rfc.labels.add(label)
+        apply_blocked_assignment_for_rfc(rfc)
+        rfc.labels.remove(label)
+        apply_blocked_assignment_for_rfc(rfc)
+
+        blocked, _working = document_intervals(
+            rfc, timezone.now(), include_legacy=False
+        )
+        assignment_runs = [
+            (start, end)
+            for _assignment, is_blocked, runs in timeline._assignment_segments(rfc)
+            if is_blocked
+            for start, end, _state in runs
+        ]
+        assert len(blocked) == 1
+        assert len(assignment_runs) == 1
+        # Both are stamped in the same transaction, a few milliseconds apart.
+        tolerance = datetime.timedelta(seconds=1)
+        assert abs(blocked[0][0] - assignment_runs[0][0]) < tolerance
+        assert abs(blocked[0][1] - assignment_runs[0][1]) < tolerance
 
 
 class DocumentTimelineEndpointTests(TestCase):
