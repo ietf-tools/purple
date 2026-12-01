@@ -31,13 +31,7 @@ from simple_history.models import HistoricalRecords
 import datatracker.models
 from purple.mail import EmailMessage, make_message_id
 
-from .dt_v1_api_utils import (
-    DatatrackerFetchFailure,
-    NoSuchSlug,
-    datatracker_group_chair,
-    datatracker_stdlevelname,
-    datatracker_streamname,
-)
+from .dt_v1_api_utils import datatracker_group_chair
 from .rules import is_comment_author, is_rpc_person
 
 logger = logging.getLogger(__name__)
@@ -626,40 +620,16 @@ class RfcToBeBlockingReason(models.Model):
         return f"{status} blocking reason '{self.reason.slug}' for {self.rfc_to_be}"
 
 
-class StdLevelNameManager(models.Manager):
-    def from_slug(self, slug):
-        if self.filter(slug=slug).exists():
-            return self.get(slug=slug)
-        else:
-            try:
-                _, name, desc = datatracker_stdlevelname(slug)
-                return self.create(slug=slug, name=name, desc=desc)
-            except (DatatrackerFetchFailure, NoSuchSlug) as err:
-                raise self.model.DoesNotExist() from err
-
-
 class StdLevelName(Name):
-    objects = StdLevelNameManager()
+    pass
 
 
 class TlpBoilerplateChoiceName(Name):
     pass
 
 
-class StreamNameManager(models.Manager):
-    def from_slug(self, slug):
-        if self.filter(slug=slug).exists():
-            return self.get(slug=slug)
-        else:
-            try:
-                _, name, desc = datatracker_streamname(slug)
-                return self.create(slug=slug, name=name, desc=desc)
-            except (DatatrackerFetchFailure, NoSuchSlug) as err:
-                raise self.model.DoesNotExist() from err
-
-
 class StreamName(Name):
-    objects = StreamNameManager()
+    pass
 
 
 class DocRelationshipName(Name):

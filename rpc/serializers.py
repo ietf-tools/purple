@@ -2412,7 +2412,7 @@ class Submission:
             id=draft.id,
             name=draft.name,
             rev=draft.rev,
-            stream=StreamName.objects.from_slug(draft.stream),
+            stream=StreamName.objects.get(slug=draft.stream),
             title=draft.title,
             pages=draft.pages,
             source_format=SourceFormatName.objects.get(slug=draft.source_format),
@@ -2421,7 +2421,7 @@ class Submission:
             ],
             shepherd=draft.shepherd,
             std_level=(
-                StdLevelName.objects.from_slug(draft.intended_std_level)
+                StdLevelName.objects.get(slug=draft.intended_std_level)
                 if draft.intended_std_level
                 else None
             ),

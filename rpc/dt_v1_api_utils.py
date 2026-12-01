@@ -14,10 +14,6 @@ class DatatrackerFetchFailure(Exception):
     pass
 
 
-class NoSuchSlug(Exception):
-    pass
-
-
 REQUEST_TIMEOUT = 10  # seconds
 
 
@@ -30,33 +26,6 @@ def _get_cf_headers(url: str) -> dict:
                 "CF-Access-Client-Secret": settings.CF_SERVICE_TOKEN_SECRET,
             }
     return {}
-
-
-def datatracker_name(namemodel: str, slug: str) -> tuple[str, str, str]:
-    cache_key = f"dt_name:{namemodel}:{slug}"
-    cached = cache.get(cache_key)
-    if cached is not None:
-        return cached
-    url = f"{settings.DATATRACKER_API_V1_BASE}/name/{namemodel}"
-    api_response = datatracker_api_get(url, params={"fmt": "json", "slug": slug})
-    hits = api_response["meta"]["total_count"]
-    if hits > 1:
-        raise DatatrackerFetchFailure
-    elif hits == 0:
-        raise NoSuchSlug
-    else:
-        obj = api_response["objects"][0]
-        result = (obj["slug"], obj["name"], obj["desc"])
-        cache.set(cache_key, result)
-        return result
-
-
-def datatracker_stdlevelname(slug: str) -> tuple[str, str, str]:
-    return datatracker_name("stdlevelname", slug)
-
-
-def datatracker_streamname(slug: str) -> tuple[str, str, str]:
-    return datatracker_name("streamname", slug)
 
 
 def _fetch_group_object(acronym: str) -> dict | None:
