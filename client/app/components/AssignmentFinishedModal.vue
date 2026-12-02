@@ -34,7 +34,7 @@
           <div class="w-[15em] shrink-0 flex flex-col items-start gap-2">
             <BaseBadge :label="roleName(role)" size="xl"></BaseBadge>
             <BaseButton
-              v-if="role !== 'blocked'"
+              v-if="role !== 'blocked' && assignments.some(isOpen)"
               btnType="outline"
               size="xs"
               class="disabled:opacity-60 disabled:cursor-not-allowed"
@@ -87,6 +87,9 @@ const { roleName } = useRoleName()
 const isBlocked = computed(() =>
   props.assignments.some((a) => a.role === 'blocked' && a.state === StateEnum.InProgress)
 )
+const isOpen = (assignment: Assignment) =>
+  assignment.state === StateEnum.Assigned || assignment.state === StateEnum.InProgress
+
 const blockedTitle = computed(() =>
   isBlocked.value
     ? 'This document is blocked — resolve the block before changing assignments.'
@@ -122,7 +125,8 @@ const isLoadingAssignmentModal = ref(false)
 const roleOrderIndex = (slug: string) =>
   assignmentRoleOrder.indexOf(slug as (typeof assignmentRoleOrder)[number])
 
-// Opens the assignment picker on `role`, or on the draft's next pending activity.
+// Opens the assignment picker on `role`, else on the draft's next pending activity,
+// else on the latest role in pipeline order that someone currently holds.
 const openAssignmentModal = async (role?: Assignment['role']) => {
   const rfcToBeId = props.rfcToBe.id
   if (rfcToBeId === undefined || isBlocked.value) return
@@ -134,13 +138,16 @@ const openAssignmentModal = async (role?: Assignment['role']) => {
     const pending = [...(props.rfcToBe.pendingActivities ?? [])].sort(
       (a, b) => roleOrderIndex(a.slug) - roleOrderIndex(b.slug)
     )
+    const latestOpenRole = props.assignments
+      .filter((assignment) => isOpen(assignment) && roleOrderIndex(assignment.role) !== -1)
+      .sort((a, b) => roleOrderIndex(b.role) - roleOrderIndex(a.role))[0]?.role
 
     openOverlayModal({
       component: AssignmentModal,
       componentProps: {
         message: {
           rfcToBeId,
-          role: role ?? pending[0]?.slug,
+          role: role ?? pending[0]?.slug ?? latestOpenRole,
           assignments: currentAssignments(props.rfcToBe.assignmentSet)
         } satisfies AssignmentMessageProps,
         people: props.people,
