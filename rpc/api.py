@@ -2970,7 +2970,7 @@ class RfcMailTemplatesList(views.APIView):
         elif stream_slug == "ise":
             interested_parties.add("rfc-ise@rfc-editor.org")
         elif stream_slug == "editorial":
-            interested_parties |= {"rswg-chairs@rfc-editor.org", "rsab@rfc-editor.org"}
+            interested_parties |= {"rswg-chairs@ietf.org", "rsab@rfc-editor.org"}
             publication_cc.add("rswg@rfc-editor.org")
         elif stream_slug == "ietf":
             if rfc_to_be.area:
