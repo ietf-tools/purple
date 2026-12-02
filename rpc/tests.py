@@ -806,7 +806,7 @@ class ReferenceLoopPublishTests(TestCase):
         return role
 
     def _in_final_review(self):
-        """An RfcToBe and its in-progress final review assignment."""
+        """Create an RfcToBe in final review; return it and the assignment."""
         rfc = RfcToBeFactory()
         for slug in self.BEFORE_PUBLISHING:
             AssignmentFactory(
@@ -820,7 +820,7 @@ class ReferenceLoopPublishTests(TestCase):
         return rfc, final_review
 
     def _at_publishing(self):
-        """An RfcToBe with final review done and no publisher assigned yet."""
+        """Create an RfcToBe with final review done and no publisher yet."""
         rfc, final_review = self._in_final_review()
         final_review.state = Assignment.State.DONE
         final_review.save()

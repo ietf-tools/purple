@@ -19,23 +19,20 @@ from .models import (
 )
 
 
-def defer_apply(*rfcs: RfcToBe | None, reference_loops: bool = False):
-    """Re-evaluate the given documents after commit.
+def defer_apply(*rfcs: RfcToBe | None):
+    """Re-evaluate the given documents and their reference loops after commit.
 
-    If reference_loops is set, documents in a reference loop with any of them
-    are re-evaluated too. The documents in a loop are unblocked together, so a
-    change to one of them, or to a document the loop references, affects all.
+    The documents in a loop are unblocked together, so a change to one of them,
+    or to a document the loop references, affects all.
     """
     seen: set[int] = set()
     for rfc in rfcs:
         if not rfc or rfc.pk in seen:
             continue
         seen.add(rfc.pk)
-        to_apply = [rfc]
-        if reference_loops:
-            others = reference_loop(rfc) - seen
-            seen |= others
-            to_apply += RfcToBe.objects.filter(pk__in=others)
+        others = reference_loop(rfc) - seen
+        seen |= others
+        to_apply = [rfc, *RfcToBe.objects.filter(pk__in=others)]
         for doc in to_apply:
             transaction.on_commit(lambda doc=doc: apply_blocked_assignment_for_rfc(doc))
 
@@ -54,7 +51,7 @@ def assignment_changed(sender, instance: Assignment, **kwargs):
             target_rfctobe=rfc, relationship="refqueue"
         )
     ]
-    defer_apply(rfc, *referrers, reference_loops=True)
+    defer_apply(rfc, *referrers)
 
 
 @receiver([post_save, post_delete], sender=ActionHolder)
@@ -71,7 +68,6 @@ def related_doc_changed(sender, instance: RpcRelatedDocument, **kwargs):
     defer_apply(
         getattr(instance, "source", None),
         getattr(instance, "target_rfctobe", None),
-        reference_loops=True,
     )
 
 
