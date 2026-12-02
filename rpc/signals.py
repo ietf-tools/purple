@@ -5,6 +5,7 @@ from django.db.models.signals import m2m_changed, post_delete, post_save
 from django.dispatch import receiver
 
 from .lifecycle.blocked_assignments import apply_blocked_assignment_for_rfc
+from .lifecycle.final_approvals import set_requested_on_final_review_start
 from .models import (
     ActionHolder,
     Assignment,
@@ -27,6 +28,8 @@ def assignment_changed(sender, instance: Assignment, **kwargs):
     if instance.role_id == "blocked":
         return
     rfc = getattr(instance, "rfc_to_be", None)
+    if rfc and kwargs.get("created") and instance.role_id == "final_review_editor":
+        set_requested_on_final_review_start(rfc)
     defer_apply(rfc)
     # Re-evaluate any RFC that has this rfc as a refqueue target
     if rfc:
