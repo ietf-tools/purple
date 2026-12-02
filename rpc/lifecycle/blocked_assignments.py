@@ -179,7 +179,7 @@ def _sync_block_reasons(rfc: RfcToBe, reasons: set[str]) -> bool:
         reason.save(update_fields=["resolved"])
     for reason_slug in new:
         RfcToBeBlockingReason.objects.create(
-            rfc_to_be=rfc, reason_id=reason_slug, comment=""
+            rfc_to_be=rfc, reason_id=reason_slug, comment="", since_when=now
         )
     if stale or new:
         logger.info(
