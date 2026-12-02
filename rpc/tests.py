@@ -787,6 +787,77 @@ class RefqueueBlockingTests(TestCase):
         self.assertEqual(snap.history_change_reason, mod.CHANGE_REASON)
 
 
+class RefsReceivedAtTests(TestCase):
+    """with_refs_received_at: when the last direct reference entered the queue."""
+
+    def setUp(self):
+        self.refqueue, _ = DocRelationshipName.objects.get_or_create(
+            slug=DocRelationshipName.REFQUEUE_RELATIONSHIP_SLUG,
+            defaults={"name": "refqueue"},
+        )
+        self.not_received, _ = DocRelationshipName.objects.get_or_create(
+            slug=DocRelationshipName.NOT_RECEIVED_RELATIONSHIP_SLUG,
+            defaults={"name": "not-received"},
+        )
+        self.base = timezone.now() - timedelta(days=100)
+
+    def _enqueued(self, days):
+        """An RfcToBe whose creation history is `days` after the base date."""
+        rfc = RfcToBeFactory()
+        rfc.history.filter(history_type="+").update(
+            history_date=self.base + timedelta(days=days)
+        )
+        return rfc
+
+    def _refs_received_at(self, rfc):
+        return RfcToBe.objects.with_refs_received_at().get(pk=rfc.pk).refs_received_at
+
+    def test_without_references_is_own_enqueue_date(self):
+        source = self._enqueued(10)
+
+        self.assertEqual(self._refs_received_at(source), self.base + timedelta(days=10))
+
+    def test_reference_enqueued_later_sets_the_date(self):
+        source = self._enqueued(10)
+        RpcRelatedDocument.objects.create(
+            source=source,
+            relationship=self.refqueue,
+            target_rfctobe=self._enqueued(30),
+        )
+        RpcRelatedDocument.objects.create(
+            source=source,
+            relationship=self.refqueue,
+            target_rfctobe=self._enqueued(20),
+        )
+
+        self.assertEqual(self._refs_received_at(source), self.base + timedelta(days=30))
+
+    def test_reference_enqueued_earlier_keeps_own_enqueue_date(self):
+        source = self._enqueued(10)
+        RpcRelatedDocument.objects.create(
+            source=source,
+            relationship=self.refqueue,
+            target_rfctobe=self._enqueued(5),
+        )
+
+        self.assertEqual(self._refs_received_at(source), self.base + timedelta(days=10))
+
+    def test_reference_not_received_has_no_date(self):
+        source = self._enqueued(10)
+        RpcRelatedDocument.objects.create(
+            source=source,
+            relationship=self.refqueue,
+            target_rfctobe=self._enqueued(30),
+        )
+        RpcRelatedDocument.objects.create(
+            source=source,
+            relationship=self.not_received,
+            target_document=DocumentFactory(name="draft-missing-ref", pages=10),
+        )
+
+        self.assertIsNone(self._refs_received_at(source))
+
+
 class ClusterIsActiveTests(TestCase):
     """A cluster is active while more than one document is unpublished, or while
     the one left still has a reference not yet received, directly or further down

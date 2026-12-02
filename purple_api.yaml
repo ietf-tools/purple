@@ -6307,6 +6307,13 @@ components:
           format: date-time
           readOnly: true
           nullable: true
+        refs_received_at:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+          description: When the last directly referenced document entered the queue;
+            null while a direct reference is not received
         final_approval:
           type: array
           items:
