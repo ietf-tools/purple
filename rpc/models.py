@@ -24,7 +24,6 @@ from django.db.models import (
     When,
 )
 from django.utils import timezone
-from rules import always_deny
 from rules.contrib.models import RulesModel
 from simple_history.models import HistoricalRecords
 
@@ -1214,7 +1213,7 @@ class RpcDocumentComment(RulesModel):
         rules_permissions = {
             "add": is_rpc_person,
             "change": is_comment_author,
-            "delete": always_deny,
+            "delete": is_comment_author,
             "view": is_rpc_person,
         }
 

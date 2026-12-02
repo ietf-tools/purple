@@ -2407,12 +2407,15 @@ class TlpBoilerplateChoiceNameViewSet(viewsets.ReadOnlyModelViewSet):
     serializer_class = NameSerializer
 
 
-@extend_schema_with_draft_name(actions=["list", "create", "update", "partial_update"])
+@extend_schema_with_draft_name(
+    actions=["list", "create", "update", "partial_update", "destroy"]
+)
 class DocumentCommentViewSet(
     AutoPermissionViewSetMixin,
     mixins.ListModelMixin,
     mixins.CreateModelMixin,
     mixins.UpdateModelMixin,
+    mixins.DestroyModelMixin,
     viewsets.GenericViewSet,
 ):
     """ViewSet for comments on an RfcToBe or datatracker Document"""

@@ -16,6 +16,7 @@ from datatracker.factories import DatatrackerPersonFactory, DocumentFactory
 from datatracker.models import Document
 from rpc.models import (
     AdditionalEmail,
+    ApprovalLogMessage,
     Assignment,
     BlockingReason,
     Cluster,
@@ -27,6 +28,7 @@ from rpc.models import (
     NotificationReadMarker,
     RfcAuthor,
     RfcToBe,
+    RpcDocumentComment,
     RpcPerson,
     RpcRelatedDocument,
     RpcRole,
@@ -1072,6 +1074,84 @@ class NotificationDotTests(TestCase):
         resp = self.client.post("/api/rpc/notifications/mark_read/")
         self.assertEqual(resp.status_code, 204, resp.content)
         self.assertFalse(NotificationReadMarker.objects.exists())
+
+
+class DocumentCommentDeleteTests(TestCase):
+    def setUp(self):
+        self.people = {}
+        patcher = patch("rpcauth.models.User.datatracker_person", autospec=True)
+        mock = patcher.start()
+        self.addCleanup(patcher.stop)
+        mock.side_effect = lambda user: self.people.get(user.pk)
+
+        self.rfc_to_be = RfcToBeFactory(
+            draft=DocumentFactory(name="draft-with-comment", pages=5)
+        )
+        self.author = self._make_user("comment-author")
+        self.comment = RpcDocumentComment.objects.create(
+            rfc_to_be=self.rfc_to_be,
+            comment="obsolete",
+            by=self.people[self.author.pk],
+        )
+        self.url = reverse(
+            "documents-comments-detail",
+            kwargs={"draft_name": self.rfc_to_be.draft.name, "pk": self.comment.pk},
+        )
+
+    def _make_user(self, username):
+        user = get_user_model().objects.create_user(
+            username=username, password="test-password", name=username
+        )
+        person = RpcPersonFactory().datatracker_person
+        # The factory builds datatracker_id as a string; reload for the stored value.
+        person.refresh_from_db()
+        self.people[user.pk] = person
+        return user
+
+    def test_author_deletes_own_comment(self):
+        self.client.force_login(self.author)
+
+        resp = self.client.delete(self.url)
+
+        self.assertEqual(resp.status_code, 204, resp.content)
+        self.assertFalse(RpcDocumentComment.objects.filter(pk=self.comment.pk).exists())
+        self.assertTrue(
+            RpcDocumentComment.history.filter(
+                id=self.comment.pk, history_type="-"
+            ).exists()
+        )
+
+    def test_other_rpc_person_cannot_delete(self):
+        self.client.force_login(self._make_user("other-editor"))
+
+        resp = self.client.delete(self.url)
+
+        self.assertEqual(resp.status_code, 403, resp.content)
+        self.assertTrue(RpcDocumentComment.objects.filter(pk=self.comment.pk).exists())
+
+
+class ApprovalLogMessageDeleteTests(TestCase):
+    def test_another_user_deletes_log_message(self):
+        rfc_to_be = RfcToBeFactory(
+            draft=DocumentFactory(name="draft-with-log", pages=5)
+        )
+        message = ApprovalLogMessage.objects.create(
+            rfc_to_be=rfc_to_be, log_message="obsolete", by=DatatrackerPersonFactory()
+        )
+        user = get_user_model().objects.create_user(
+            username="log-user", password="test-password", name="Log User"
+        )
+        self.client.force_login(user)
+
+        resp = self.client.delete(
+            reverse(
+                "documents-approval-log-messages-detail",
+                kwargs={"draft_name": rfc_to_be.draft.name, "pk": message.pk},
+            )
+        )
+
+        self.assertEqual(resp.status_code, 204, resp.content)
+        self.assertFalse(ApprovalLogMessage.objects.filter(pk=message.pk).exists())
 
 
 @patch("datatracker.models.DatatrackerPerson._fetch", return_value="Test Person")
