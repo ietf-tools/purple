@@ -1071,6 +1071,8 @@ class ReferenceLoopPublishTests(TestCase):
         # a only references b, so it is re-evaluated through the loop
         self.assertFalse(self._blocked(a))
         self.assertFalse(self._blocked(b))
+
+
 class FinalReviewQuerySetTests(TestCase):
     """in_final_review, final_review_done and final_review_pending."""
 
