@@ -11,6 +11,11 @@ export const font_size = 14
 export const line_height = font_size + 2
 export const font_family = 'Arial,sans-serif'
 export const font = `${font_size}px ${font_family}`
+// Widen measured text so labels keep a margin inside the node circle
+const LINE_WIDTH_BUFFER = 1.2
+// Widen the target line so draft names wrap at fewer hyphens
+const LINE_TARGET_WIDTH_FACTOR = 1.5
+const RFC_LABEL_FONT_STYLE = 'italic'
 
 export const green = '#198754'
 export const blue = '#4d9efd'
@@ -140,15 +145,16 @@ const wordsToLines = (words: string[]): Line[] => {
     width: line_width_0
   }
 
-  const target_width = Math.sqrt(measureWidth(words.join('').trim()) * line_height)
+  const target_width =
+    LINE_TARGET_WIDTH_FACTOR * Math.sqrt(measureWidth(words.join('').trim()) * line_height)
   for (let i = 0, n = words.length; i < n; ++i) {
     let line_text = `${line.text ? `${line.text}` : ''}${words[i]}`
-    let line_width = measureWidth(line_text) * 1.2
+    let line_width = measureWidth(line_text) * LINE_WIDTH_BUFFER
     if ((line_width_0 + line_width) / 2 < target_width) {
       line.width = line_width_0 = line_width
       line.text = line_text
     } else {
-      line_width_0 = measureWidth(words[i] ?? '')
+      line_width_0 = measureWidth(words[i] ?? '') * LINE_WIDTH_BUFFER
       line = { width: line_width_0, text: words[i] ?? '' }
       lines.push(line)
     }
@@ -156,14 +162,14 @@ const wordsToLines = (words: string[]): Line[] => {
   return lines
 }
 
-function measureWidth(text: string): number {
+function measureWidth(text: string, textFont: string = font): number {
   const context = document.createElement('canvas').getContext('2d')
 
   if (!context) {
     console.error({ context })
     throw Error('Unable to get canvas context. See console for more')
   }
-  context.font = font
+  context.font = textFont
   return context.measureText(text).width
 }
 
@@ -184,6 +190,23 @@ export const normalizeData = (data: DataParam) => {
 
 const splitDraftNameIntoWords = (id: string): string[] => {
   return id.split(/-/g).map((part, index) => `${index > 0 ? '-' : ''}${part}`)
+}
+
+/** Label lines for a node: its draft name, then its RFC number in brackets if it has one. */
+const nodeText = (node: NodeParam): Line[] => {
+  const nameLines = wordsToLines([...splitDraftNameIntoWords(node.id)])
+  if (node.rfcNumber === undefined) {
+    return nameLines
+  }
+  const rfcLabel = `(RFC ${node.rfcNumber})`
+  return [
+    ...nameLines,
+    {
+      text: rfcLabel,
+      width: measureWidth(rfcLabel, `${RFC_LABEL_FONT_STYLE} ${font}`) * LINE_WIDTH_BUFFER,
+      style: `font-style: ${RFC_LABEL_FONT_STYLE}`
+    }
+  ]
 }
 
 const makeTooltip = (node: NodeParam): string[] | undefined => {
@@ -220,7 +243,7 @@ export const getCircleTheme = (node: NodeParam): CircleTheme => {
       textColor: black,
       strokeWidth: 2,
       strokeStyle: 'solid',
-      text: wordsToLines([...splitDraftNameIntoWords(node.id)]),
+      text: nodeText(node),
       tooltip: makeTooltip(node)
     }
   }
@@ -236,7 +259,7 @@ export const getCircleTheme = (node: NodeParam): CircleTheme => {
       textColor: black,
       strokeWidth: 2,
       strokeStyle: 'solid',
-      text: wordsToLines([...splitDraftNameIntoWords(node.id)]),
+      text: nodeText(node),
       tooltip: makeTooltip(node)
     }
   }
@@ -246,7 +269,7 @@ export const getCircleTheme = (node: NodeParam): CircleTheme => {
       textColor: black,
       strokeWidth: 2,
       strokeStyle: 'solid',
-      text: wordsToLines([...splitDraftNameIntoWords(node.id)]),
+      text: nodeText(node),
       tooltip: makeTooltip(node)
     }
   }
@@ -256,7 +279,7 @@ export const getCircleTheme = (node: NodeParam): CircleTheme => {
       textColor: black,
       strokeWidth: 1,
       strokeStyle: 'dotted',
-      text: wordsToLines([...splitDraftNameIntoWords(node.id)]),
+      text: nodeText(node),
       tooltip: makeTooltip(node)
     }
   }
@@ -272,7 +295,7 @@ export const getCircleTheme = (node: NodeParam): CircleTheme => {
       textColor: black,
       strokeWidth: 0,
       strokeStyle: 'solid',
-      text: wordsToLines([...splitDraftNameIntoWords(node.id)]),
+      text: nodeText(node),
       tooltip: makeTooltip(node)
     }
   }
@@ -282,7 +305,7 @@ export const getCircleTheme = (node: NodeParam): CircleTheme => {
     textColor: white,
     strokeWidth: 0,
     strokeStyle: 'solid',
-    text: wordsToLines([...splitDraftNameIntoWords(node.id)]),
+    text: nodeText(node),
     tooltip: makeTooltip(node)
   }
 }

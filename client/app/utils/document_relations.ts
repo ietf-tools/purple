@@ -164,9 +164,7 @@ export function drawGraph({ data: _data, pushRouter, colorMode: _colorMode, setT
       'href',
       (d) => d.url ?? '#' // we need a href (eg '#') to be focusable even if it doesn't have a d.url so that the `title` is available. Accessibility-wise we should probably use a <button> rather than a '#' link.
     )
-    .attr('class', (d) => {
-      return d.url ? 'underline' : 'no-underline'
-    })
+    .attr('class', (d) => (d.url ? 'no-underline hover:underline' : 'no-underline'))
     .attr('rel', (d) => {
       if (isExternalLink(d.url)) {
         return 'noopener'

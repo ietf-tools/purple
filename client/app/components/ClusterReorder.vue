@@ -45,6 +45,9 @@
           </td>
           <td class="py-2 pr-3 font-semibold">
             {{ clusterDocument.name }}
+            <span v-if="clusterDocument.rfcNumber" class="font-normal">
+              (RFC {{ clusterDocument.rfcNumber }})
+            </span>
           </td>
           <td class="py-2 pr-3 text-right font-mono text-gray-600 dark:text-gray-300">
             <template v-if="queueStatus === 'success'">
