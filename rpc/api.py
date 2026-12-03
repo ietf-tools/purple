@@ -11,7 +11,7 @@ import rpcapi_client
 from django import forms
 from django.core.cache import cache
 from django.db import transaction
-from django.db.models import Exists, Max, OuterRef, Prefetch, Q, Subquery
+from django.db.models import Max, OuterRef, Prefetch, Q, Subquery
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404
 from django.template.loader import render_to_string
@@ -827,12 +827,11 @@ class QueueFilter(django_filters.FilterSet):
     )
     pending_final_review = django_filters.BooleanFilter(
         method="filter_pending_final_review",
-        help_text="Filter by pending final review status. First filter by existing "
-        "final_review_editor assignment. Additional filters: "
-        "True returns drafts with at least one pending author approval (FinalApproval) "
-        "or at least one uncompleted action holder. False returns drafts where at "
-        "least one author approval exists, all author approvals are done, and no "
-        "action holders are uncompleted.",
+        help_text="Filter by final review status. False returns drafts whose final "
+        "review is done: published, or with a final_review_editor assignment that is "
+        "not withdrawn, at least one author approval, all approvals approved, and no "
+        "uncompleted action holder. True returns drafts with such an assignment whose "
+        "final review is not done.",
     )
 
     def filter_pending_final_approval(self, queryset, name, value):
@@ -851,37 +850,10 @@ class QueueFilter(django_filters.FilterSet):
         return queryset
 
     def filter_pending_final_review(self, queryset, name, value):
-        # documents with at least one non-withdrawn final_review_editor assignment
-        has_fre = queryset.filter(
-            Exists(
-                Assignment.objects.filter(
-                    rfc_to_be=OuterRef("pk"),
-                    role__slug="final_review_editor",
-                ).exclude(state=Assignment.State.WITHDRAWN)
-            )
-        )
         if value is True:
-            # has a final_review_editor assignment, and at least one pending
-            # FinalApproval OR an uncompleted ActionHolder
-            return has_fre.filter(
-                Q(finalapproval__isnull=False, finalapproval__approved__isnull=True)
-                | Q(
-                    actionholder_set__isnull=False,
-                    actionholder_set__completed__isnull=True,
-                )
-            ).distinct()
+            return queryset.final_review_pending()
         elif value is False:
-            # has a final_review_editor assignment, ALL FinalApprovals are approved,
-            # and no uncompleted ActionHolders
-            return (
-                has_fre.filter(finalapproval__isnull=False)
-                .exclude(finalapproval__approved__isnull=True)
-                .exclude(
-                    actionholder_set__isnull=False,
-                    actionholder_set__completed__isnull=True,
-                )
-                .distinct()
-            )
+            return queryset.final_review_done()
         return queryset
 
     class Meta:
@@ -1065,7 +1037,9 @@ class ClusterFilter(django_filters.FilterSet):
     is_active = django_filters.BooleanFilter(
         field_name="is_active_annotated",
         help_text="Filter by active status. A cluster is considered active if more "
-        "than one of its documents is not in terminal state (published/withdrawn).",
+        "than one of its documents is not in terminal state (published/withdrawn), "
+        "or if the one left still has a reference not yet received, directly or "
+        "further down the chain.",
     )
 
     class Meta:
@@ -1317,7 +1291,7 @@ class ClusterViewSet(
         return Response(serializer.data)
 
 
-@extend_schema_with_draft_name()
+@extend_schema_with_draft_name(actions=["list"])
 class DocumentAssignmentViewSet(mixins.ListModelMixin, viewsets.GenericViewSet):
     """Assignments for a specific document, including per-assignment history"""
 
@@ -2405,12 +2379,15 @@ class TlpBoilerplateChoiceNameViewSet(viewsets.ReadOnlyModelViewSet):
     serializer_class = NameSerializer
 
 
-@extend_schema_with_draft_name(actions=["list", "create", "update", "partial_update"])
+@extend_schema_with_draft_name(
+    actions=["list", "create", "update", "partial_update", "destroy"]
+)
 class DocumentCommentViewSet(
     AutoPermissionViewSetMixin,
     mixins.ListModelMixin,
     mixins.CreateModelMixin,
     mixins.UpdateModelMixin,
+    mixins.DestroyModelMixin,
     viewsets.GenericViewSet,
 ):
     """ViewSet for comments on an RfcToBe or datatracker Document"""
@@ -2965,7 +2942,7 @@ class RfcMailTemplatesList(views.APIView):
         elif stream_slug == "ise":
             interested_parties.add("rfc-ise@rfc-editor.org")
         elif stream_slug == "editorial":
-            interested_parties |= {"rswg-chairs@rfc-editor.org", "rsab@rfc-editor.org"}
+            interested_parties |= {"rswg-chairs@ietf.org", "rsab@rfc-editor.org"}
             publication_cc.add("rswg@rfc-editor.org")
         elif stream_slug == "ietf":
             if rfc_to_be.area:

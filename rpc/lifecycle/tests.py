@@ -480,6 +480,16 @@ class BlockReasonSyncTests(TestCase):
         )
         self.assertEqual(self.active_blocked_assignments(), blocked)
 
+    def test_replaced_reason_ends_when_the_new_one_starts(self):
+        self.change_labels(add=[self.author_input])
+
+        self.change_labels(add=[self.stream_hold], remove=[self.author_input])
+
+        reasons = RfcToBeBlockingReason.objects.filter(rfc_to_be=self.rfc)
+        resolved = reasons.get(reason_id=BlockingReason.LABEL_AUTHOR_INPUT_REQUIRED)
+        started = reasons.get(reason_id=BlockingReason.LABEL_STREAM_HOLD)
+        self.assertEqual(resolved.resolved, started.since_when)
+
     def test_manual_hold_outlasts_automatic_reasons(self):
         apply_manual_block(self.rfc, comment="waiting")
         self.change_labels(add=[self.author_input])
@@ -543,6 +553,20 @@ class FinalReviewBlockingTests(TestCase):
 
         self.assertEqual(
             get_block_reasons(self.rfc), {BlockingReason.FINAL_APPROVAL_PENDING}
+        )
+
+    def test_label_reason_listed_with_final_review_reasons(self):
+        FinalApprovalFactory(rfc_to_be=self.rfc)
+        RfcToBeActionHolderFactory(target_rfctobe=self.rfc, completed=None)
+        self.rfc.labels.add(LabelFactory(slug="tools-issue"))
+
+        self.assertEqual(
+            get_block_reasons(self.rfc),
+            {
+                BlockingReason.FINAL_APPROVAL_PENDING,
+                BlockingReason.ACTION_HOLDER_ACTIVE,
+                BlockingReason.TOOLS_ISSUE,
+            },
         )
 
     def test_finished_final_approval_does_not_block(self):

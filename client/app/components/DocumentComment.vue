@@ -60,6 +60,18 @@ Based on https://tailwindui.com/components/application-ui/lists/feeds#component-
             name="circum:edit"
             class="w-5 h-5 no-underline text-gray-600 hover:text-indigo-900 cursor-pointer" />
         </button>
+        <button
+          v-if="isOwnComment"
+          v-show="!isEditing"
+          type="button"
+          aria-label="Delete"
+          class="border-0 ml-2"
+          :disabled="isDeleting"
+          @click="handleDeleteComment">
+          <Icon
+            name="uil:trash"
+            class="w-5 h-5 no-underline text-gray-600 hover:text-red-700 cursor-pointer" />
+        </button>
       </div>
     </div>
     <p v-if="!isEditing" class="text-sm leading-6 text-gray-500 whitespace-pre-wrap">
@@ -104,6 +116,7 @@ const props = defineProps<Props>()
 
 const isEditing = ref(false)
 const isUpdating = ref(false)
+const isDeleting = ref(false)
 
 const editComment = ref(props.comment.comment)
 
@@ -124,6 +137,12 @@ const handleEdit = () => {
 
 const isEditedByAnotherUser = computed(
   () => props.comment.lastEdit?.by?.personId !== props.comment.by?.personId
+)
+
+const userStore = useUserStore()
+
+const isOwnComment = computed(
+  () => userStore.rpcPersonId !== null && props.comment.by?.rpcperson === userStore.rpcPersonId
 )
 
 const snackbar = useSnackbar()
@@ -151,5 +170,27 @@ const handleUpdateComment = async () => {
     snackbarForErrors({ snackbar, error, defaultTitle: 'Problem updating comment' })
   }
   isUpdating.value = false
+}
+
+const handleDeleteComment = async () => {
+  if (!confirm('Really delete this comment?')) {
+    return
+  }
+  isDeleting.value = true
+  try {
+    await api.documentsCommentsDestroy({
+      draftName: props.draftName,
+      id: props.comment.id!
+    })
+    snackbar.add({
+      type: 'success',
+      title: 'Comment deleted',
+      text: ''
+    })
+    await props.reloadComments()
+  } catch (error: unknown) {
+    snackbarForErrors({ snackbar, error, defaultTitle: 'Problem deleting comment' })
+  }
+  isDeleting.value = false
 }
 </script>

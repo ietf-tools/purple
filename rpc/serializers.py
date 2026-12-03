@@ -21,6 +21,7 @@ from datatracker.models import DatatrackerPerson, Document
 from datatracker.rpcapi import datatracker_api, with_rpcapi
 from datatracker.utils import build_datatracker_url
 from rpc.lifecycle.activities import pending_activities
+from rpc.lifecycle.blocked_assignments import withdraw_assignments_for_rfc
 from rpc.lifecycle.metadata import MetadataComparator
 from rpc.lifecycle.repo import normalize_github_repo
 from rpc.stats.rollups import PUBLISHED_STATUS_ORDER, PUBLISHED_STREAMS
@@ -440,6 +441,13 @@ class QueueStatsSerializer(serializers.Serializer):
     periods = QueuePeriodStatSerializer(many=True)
 
 
+class LabelCountSerializer(serializers.Serializer):
+    """Number of docs carrying one label in a period."""
+
+    slug = serializers.CharField()
+    count = serializers.IntegerField()
+
+
 class QueueCountStatPeriodSerializer(serializers.Serializer):
     """Document/page counts for one period (bin)."""
 
@@ -461,6 +469,9 @@ class QueueCountStatPeriodSerializer(serializers.Serializer):
     avg_pct_blocked_all = serializers.FloatField()
     avg_weeks_to_final_review = serializers.FloatField(allow_null=True)
     avg_weeks_in_queue = serializers.FloatField(allow_null=True)
+    docs_in_queue_end = serializers.IntegerField()
+    docs_in_cluster = serializers.IntegerField()
+    label_counts = LabelCountSerializer(many=True)
     legacy_included = serializers.BooleanField()
 
 
@@ -654,9 +665,11 @@ class ClusterReorderDocumentsSerializer(serializers.Serializer):
 
 
 class MinimalRfcToBeSerializer(serializers.ModelSerializer):
+    disposition = serializers.CharField(source="disposition_id", read_only=True)
+
     class Meta:
         model = RfcToBe
-        fields = ["name", "rfc_number"]
+        fields = ["name", "rfc_number", "disposition"]
 
 
 class FinalApprovalSerializer(serializers.Serializer):
@@ -1137,7 +1150,15 @@ class RfcToBeSerializer(serializers.ModelSerializer):
         _resolve_person_field("stream_manager_id", "stream_manager")
         _resolve_person_field("shepherd_id", "shepherd")
         _resolve_person_field("iesg_contact_id", "iesg_contact")
-        return super().update(instance, validated_data)
+        was_withdrawn = instance.disposition_id == DispositionName.WITHDRAWN
+        with transaction.atomic():
+            instance = super().update(instance, validated_data)
+            if (
+                instance.disposition_id == DispositionName.WITHDRAWN
+                and not was_withdrawn
+            ):
+                withdraw_assignments_for_rfc(instance)
+        return instance
 
 
 def _person_label(pk) -> str:
@@ -2212,18 +2233,27 @@ class ClusterSerializer(serializers.ModelSerializer):
         fields = ["number", "documents", "draft_names", "is_active"]
 
     def get_is_active(self, cluster) -> bool:
-        """Active only while more than one document is still unpublished."""
+        """Active while more than one document is unpublished, or while the one
+        left still has a reference not yet received, directly or further down the
+        chain."""
 
         # Use annotated value if available
         if hasattr(cluster, "is_active_annotated"):
             return cluster.is_active_annotated
 
+        unpublished = RfcToBe.objects.filter(
+            draft__clustermember__cluster=cluster,
+            disposition__slug__in=DispositionName.ACTIVE_SLUGS,
+        )
+        count = unpublished.count()
+        if count > 1:
+            return True
         return (
-            RfcToBe.objects.filter(
-                draft__clustermember__cluster=cluster,
-                disposition__slug__in=DispositionName.ACTIVE_SLUGS,
-            ).count()
-            > 1
+            count == 1
+            and RpcRelatedDocument.objects.filter(
+                source__in=unpublished,
+                relationship_id__in=DocRelationshipName.NOT_RECEIVED_RELATIONSHIP_SLUGS,
+            ).exists()
         )
 
     def create(self, validated_data):
@@ -2349,6 +2379,7 @@ class ClusterMemberHistorySerializer(serializers.Serializer):
     type = serializers.SerializerMethodField()
     draft_name = serializers.SerializerMethodField()
 
+    @extend_schema_field(BaseDatatrackerPersonSerializer(allow_null=True))
     def get_by(self, obj):
         if obj.history_user is None:
             return None

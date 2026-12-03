@@ -126,7 +126,8 @@ def get_block_reasons(rfc: RfcToBe) -> set[str]:
 
     reasons: set[str] = set()
 
-    # Gate 0: Always blocks regardless of current assignment
+    # Gate 0: Always blocks regardless of current assignment. These reasons are
+    # kept alongside those of the current stage, so all of them are shown.
     if rfc.labels.filter(slug="author-input-required").exists():
         reasons.add(BlockingReason.LABEL_AUTHOR_INPUT_REQUIRED)
     if rfc.labels.filter(slug="stream-hold").exists():
@@ -137,8 +138,6 @@ def get_block_reasons(rfc: RfcToBe) -> set[str]:
         relationship__slug=DocRelationshipName.NOT_RECEIVED_RELATIONSHIP_SLUG
     ).exists():
         reasons.add(BlockingReason.REFERENCE_NOT_RECEIVED)
-    if reasons:
-        return reasons
 
     # Gate 1: Blocks formatting / reference checks
     slugs = ["ref_checker", "formatting"]
@@ -206,6 +205,18 @@ def get_block_reasons(rfc: RfcToBe) -> set[str]:
             reasons.add(BlockingReason.ACTION_HOLDER_ACTIVE)
         if rfc.finalapproval_set.active().exists():
             reasons.add(BlockingReason.FINAL_APPROVAL_PENDING)
+        elif rfc.finalapproval_set.exists():
+            # All approvals are in. Wait for any document this draft normatively
+            # references that is in the queue and has not finished final review.
+            waiting_on = RfcToBe.objects.filter(
+                rpcrelateddocument_target_set__source=rfc,
+                rpcrelateddocument_target_set__relationship=(
+                    DocRelationshipName.REFQUEUE_RELATIONSHIP_SLUG
+                ),
+                disposition_id__in=DispositionName.ACTIVE_SLUGS,
+            ).exclude(pk__in=RfcToBe.objects.final_review_done())
+            if waiting_on.exists():
+                reasons.add(BlockingReason.REFQUEUE_PUBLISH_INCOMPLETE)
         return reasons
 
     # Gate 5: Blocks publishing
@@ -269,7 +280,7 @@ def _sync_block_reasons(rfc: RfcToBe, reasons: set[str]) -> bool:
         reason.save(update_fields=["resolved"])
     for reason_slug in new:
         RfcToBeBlockingReason.objects.create(
-            rfc_to_be=rfc, reason_id=reason_slug, comment=""
+            rfc_to_be=rfc, reason_id=reason_slug, comment="", since_when=now
         )
     if stale or new:
         logger.info(
@@ -384,6 +395,18 @@ def _close_blocked_assignments(rfc: RfcToBe) -> bool:
         rfc_to_be=rfc,
     )
     return True
+
+
+def withdraw_assignments_for_rfc(rfc: RfcToBe) -> None:
+    """Withdraw the active assignments of a withdrawn document.
+
+    The 'blocked' assignment is withdrawn with them, so a later re-evaluation
+    finds no block to lift and restores no held work.
+    """
+    with transaction.atomic():
+        for assignment in rfc.assignment_set.active():
+            assignment.state = Assignment.State.WITHDRAWN
+            assignment.save(update_fields=["state"])
 
 
 def apply_blocked_assignment_for_rfc(rfc: RfcToBe) -> bool:

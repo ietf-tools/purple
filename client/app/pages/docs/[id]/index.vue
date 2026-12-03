@@ -1,14 +1,6 @@
 <template>
   <div>
-    <DocHeader
-      :draft-name="draftName"
-      :rfc-to-be="rawRfcToBe"
-      @withdrawn="
-        () => {
-          rfcToBeRefresh()
-          commentsReload()
-        }
-      " />
+    <DocHeader :draft-name="draftName" :rfc-to-be="rawRfcToBe" />
 
     <DocTabs :current-tab="currentTab" :draft-name="draftName" />
 
@@ -25,7 +17,13 @@
           :rfc-to-be="rawRfcToBe"
           :draft-name="draftName"
           :refresh="rfcToBeRefresh"
-          :is-read-only="Boolean(rawRfcToBe?.publishedAt)" />
+          :is-read-only="Boolean(rawRfcToBe?.publishedAt)"
+          @withdrawn="
+            () => {
+              rfcToBeRefresh()
+              commentsReload()
+            }
+          " />
 
         <!-- Complexities + Other labels stacked in the 3rd column -->
         <div class="flex flex-col gap-y-8">
@@ -56,14 +54,13 @@
           <DocLabelsCard title="Other labels" v-model="selectedLabelIds" :labels="labels3" />
         </div>
 
-        <div
-          v-if="rawRfcToBe?.id && rawRfcToBe.disposition?.slug !== 'published'"
-          class="lg:col-span-full grid place-items-stretch">
+        <div v-if="rawRfcToBe?.id" class="lg:col-span-full grid place-items-stretch">
           <DocumentDependencies
             v-model="relatedDocuments"
             :id="rawRfcToBe.id"
             :draft-name="draftName"
             :people="people"
+            :readonly="rawRfcToBe.disposition?.slug === 'published'"
             :cluster-number="rawRfcToBe.cluster?.number">
           </DocumentDependencies>
         </div>

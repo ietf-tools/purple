@@ -635,6 +635,18 @@
           </DescriptionListDetails>
         </DescriptionListItem>
       </DescriptionList>
+      <div v-if="rfcToBe.disposition?.slug === 'in_progress'" class="flex justify-end mt-6">
+        <button
+          type="button"
+          class="text-sm text-gray-500 underline hover:text-red-600 dark:text-neutral-400 dark:hover:text-red-400"
+          @click="isWithdrawDialogShown = true">
+          Withdraw document…
+        </button>
+      </div>
+      <WithdrawDraftDialog
+        v-model:is-shown="isWithdrawDialogShown"
+        :draft-name="props.draftName"
+        @success="emit('withdrawn')" />
     </div>
   </BaseCard>
 </template>
@@ -650,7 +662,7 @@ import {
 import { jsDateToInputTypeDate } from '~/utils/form'
 import EditSubseries from './EditSubseries.vue'
 import { useDatatrackerLinks } from '~/composables/useDatatrackerLinks'
-import { draftAssignmentsHref } from '~/utils/url'
+import { documentPathBuilder, draftAssignmentsHref } from '~/utils/url'
 import { classForBtnType } from '~/utils/button'
 import type { SelectOption } from '~/utils/html'
 import { dispositionValues } from '~/utils/document_relations-utils'
@@ -701,7 +713,10 @@ const props = defineProps<Props>()
 const emit = defineEmits<{
   update: [rfcToBe: RfcToBe]
   refresh: []
+  withdrawn: []
 }>()
+
+const isWithdrawDialogShown = ref(false)
 
 const api = useApi()
 const snackbar = useSnackbar()
@@ -782,11 +797,12 @@ const updatedBy = computed(
   () => relatedDocs.value?.filter((d) => d.relationship === 'updated_by') ?? []
 )
 
-// published RFCs and RFCs without a draft linked by number, others by draft name
 const relatedDocHref = (doc: RpcRelatedDocument) =>
-  doc.targetDisposition === 'published' || !doc.targetDraftName
-    ? `/docs/rfc${doc.targetRfcNumber}`
-    : `/docs/${doc.targetDraftName}`
+  documentPathBuilder({
+    name: doc.targetDraftName,
+    rfcNumber: doc.targetRfcNumber,
+    disposition: doc.targetDisposition
+  })
 
 const isEditingObsoletes = ref(false)
 const isEditingUpdates = ref(false)
