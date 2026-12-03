@@ -70,12 +70,11 @@ paths:
           name: pending_final_review
           schema:
             type: boolean
-          description: "Filter by pending final review status. First filter by existing
-            final_review_editor assignment. Additional filters: True returns drafts
-            with at least one pending author approval (FinalApproval) or at least one
-            uncompleted action holder. False returns drafts where at least one author
-            approval exists, all author approvals are done, and no action holders are
-            uncompleted."
+          description: "Filter by final review status. False returns drafts whose final
+            review is done: published, or with a final_review_editor assignment that
+            is not withdrawn, at least one author approval, all approvals approved,
+            and no uncompleted action holder. True returns drafts with such an assignment
+            whose final review is not done."
       tags:
         - purple
       security:
@@ -2871,12 +2870,11 @@ paths:
           name: pending_final_review
           schema:
             type: boolean
-          description: "Filter by pending final review status. First filter by existing
-            final_review_editor assignment. Additional filters: True returns drafts
-            with at least one pending author approval (FinalApproval) or at least one
-            uncompleted action holder. False returns drafts where at least one author
-            approval exists, all author approvals are done, and no action holders are
-            uncompleted."
+          description: "Filter by final review status. False returns drafts whose final
+            review is done: published, or with a final_review_editor assignment that
+            is not withdrawn, at least one author approval, all approvals approved,
+            and no uncompleted action holder. True returns drafts with such an assignment
+            whose final review is not done."
       tags:
         - purple
       security:

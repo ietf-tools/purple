@@ -47,6 +47,7 @@ from .factories import (
     FinalApprovalFactory,
     LabelFactory,
     RfcAuthorFactory,
+    RfcToBeActionHolderFactory,
     RfcToBeFactory,
     RpcPersonFactory,
     RpcRoleFactory,
@@ -57,6 +58,7 @@ from .factories import (
     UnusableRfcNumberFactory,
 )
 from .lifecycle.blocked_assignments import (
+    apply_blocked_assignment_for_rfc,
     apply_manual_block,
     apply_manual_unblock,
     get_block_reasons,
@@ -726,6 +728,130 @@ class RefqueueBlockingTests(TestCase):
 
         self.assertIn(BlockingReason.REFQUEUE_PUBLISH_INCOMPLETE, reasons)
 
+    def _source_in_final_review(self):
+        source = RfcToBeFactory()
+        for slug in (
+            "enqueuer",
+            "formatting",
+            "ref_checker",
+            "first_editor",
+            "second_editor",
+        ):
+            self._done(source, slug)
+        AssignmentFactory(
+            rfc_to_be=source,
+            role=self._role("final_review_editor"),
+            state=Assignment.State.IN_PROGRESS,
+        )
+        return source
+
+    def _approved(self, rfc):
+        FinalApprovalFactory(rfc_to_be=rfc, approved=timezone.now())
+
+    def test_approved_doc_blocks_on_normref_pending_approval(self):
+        source = self._source_in_final_review()
+        self._approved(source)
+        target = RfcToBeFactory()
+        FinalApprovalFactory(rfc_to_be=target)
+        RpcRelatedDocument.objects.create(
+            source=source, relationship=self._refqueue(), target_rfctobe=target
+        )
+
+        reasons = get_block_reasons(source)
+
+        self.assertEqual(reasons, {BlockingReason.REFQUEUE_PUBLISH_INCOMPLETE})
+
+    def test_approved_doc_blocks_on_normref_before_final_review(self):
+        source = self._source_in_final_review()
+        self._approved(source)
+        target = RfcToBeFactory()
+        RpcRelatedDocument.objects.create(
+            source=source, relationship=self._refqueue(), target_rfctobe=target
+        )
+
+        reasons = get_block_reasons(source)
+
+        self.assertEqual(reasons, {BlockingReason.REFQUEUE_PUBLISH_INCOMPLETE})
+
+    def test_approved_doc_blocks_on_approved_normref_before_final_review(self):
+        source = self._source_in_final_review()
+        self._approved(source)
+        target = RfcToBeFactory()
+        self._approved(target)
+        RpcRelatedDocument.objects.create(
+            source=source, relationship=self._refqueue(), target_rfctobe=target
+        )
+
+        reasons = get_block_reasons(source)
+
+        self.assertEqual(reasons, {BlockingReason.REFQUEUE_PUBLISH_INCOMPLETE})
+
+    def test_approved_doc_blocks_on_normref_action_holder(self):
+        source = self._source_in_final_review()
+        self._approved(source)
+        target = self._source_in_final_review()
+        self._approved(target)
+        holder = RfcToBeActionHolderFactory(target_rfctobe=target)
+        RpcRelatedDocument.objects.create(
+            source=source, relationship=self._refqueue(), target_rfctobe=target
+        )
+        apply_blocked_assignment_for_rfc(source)
+        open_reasons = source.rfctobeblockingreason_set.filter(resolved__isnull=True)
+        self.assertEqual(
+            set(open_reasons.values_list("reason_id", flat=True)),
+            {BlockingReason.REFQUEUE_PUBLISH_INCOMPLETE},
+        )
+
+        with self.captureOnCommitCallbacks(execute=True):
+            holder.completed = timezone.now()
+            holder.save()
+
+        self.assertFalse(open_reasons.exists())
+
+    def test_approved_docs_referencing_each_other_do_not_block(self):
+        source = self._source_in_final_review()
+        self._approved(source)
+        target = self._source_in_final_review()
+        self._approved(target)
+        for a, b in ((source, target), (target, source)):
+            RpcRelatedDocument.objects.create(
+                source=a, relationship=self._refqueue(), target_rfctobe=b
+            )
+
+        self.assertEqual(get_block_reasons(source), set())
+        self.assertEqual(get_block_reasons(target), set())
+
+    def test_doc_without_approvals_does_not_block_on_normref(self):
+        source = self._source_in_final_review()
+        target = RfcToBeFactory()
+        FinalApprovalFactory(rfc_to_be=target)
+        RpcRelatedDocument.objects.create(
+            source=source, relationship=self._refqueue(), target_rfctobe=target
+        )
+
+        self.assertEqual(get_block_reasons(source), set())
+
+    def test_normref_approval_unblocks_referring_doc(self):
+        source = self._source_in_final_review()
+        self._approved(source)
+        target = self._source_in_final_review()
+        approval = FinalApprovalFactory(rfc_to_be=target)
+        RpcRelatedDocument.objects.create(
+            source=source, relationship=self._refqueue(), target_rfctobe=target
+        )
+        apply_blocked_assignment_for_rfc(source)
+        self.assertTrue(
+            source.rfctobeblockingreason_set.filter(resolved__isnull=True).exists()
+        )
+
+        with self.captureOnCommitCallbacks(execute=True):
+            approval.approved = timezone.now()
+            approval.save()
+
+        self.assertFalse(
+            source.rfctobeblockingreason_set.filter(resolved__isnull=True).exists()
+        )
+
     def _not_received(self):
         rel, _ = DocRelationshipName.objects.get_or_create(
             slug="not-received", defaults={"name": "not-received"}
@@ -789,6 +915,62 @@ class RefqueueBlockingTests(TestCase):
         self.assertEqual(snap.target_rfctobe_id, ref.target_rfctobe_id)
         self.assertIsNone(snap.history_user_id)
         self.assertEqual(snap.history_change_reason, mod.CHANGE_REASON)
+
+
+class FinalReviewQuerySetTests(TestCase):
+    """in_final_review, final_review_done and final_review_pending."""
+
+    def _in_final_review(self, state=Assignment.State.IN_PROGRESS):
+        """Create an RfcToBe with a final review editor assignment in `state`."""
+        rfc = RfcToBeFactory()
+        role, _ = RpcRole.objects.get_or_create(
+            slug="final_review_editor", defaults={"name": "final_review_editor"}
+        )
+        AssignmentFactory(rfc_to_be=rfc, role=role, state=state)
+        return rfc
+
+    def _sets(self):
+        return (
+            set(RfcToBe.objects.final_review_pending()),
+            set(RfcToBe.objects.final_review_done()),
+        )
+
+    def test_approved_without_action_holder_is_done(self):
+        rfc = self._in_final_review()
+        FinalApprovalFactory(rfc_to_be=rfc, approved=timezone.now())
+
+        self.assertEqual(self._sets(), (set(), {rfc}))
+
+    def test_open_approval_is_pending(self):
+        rfc = self._in_final_review()
+        FinalApprovalFactory(rfc_to_be=rfc)
+
+        self.assertEqual(self._sets(), ({rfc}, set()))
+
+    def test_active_action_holder_is_pending(self):
+        rfc = self._in_final_review()
+        FinalApprovalFactory(rfc_to_be=rfc, approved=timezone.now())
+        RfcToBeActionHolderFactory(target_rfctobe=rfc)
+
+        self.assertEqual(self._sets(), ({rfc}, set()))
+
+    def test_no_approvals_is_pending(self):
+        rfc = self._in_final_review()
+
+        self.assertEqual(self._sets(), ({rfc}, set()))
+
+    def test_published_without_approvals_is_done(self):
+        rfc = self._in_final_review()
+        rfc.disposition = DispositionNameFactory(slug="published")
+        rfc.save()
+
+        self.assertEqual(self._sets(), (set(), {rfc}))
+
+    def test_withdrawn_final_review_assignment_is_neither(self):
+        rfc = self._in_final_review(state=Assignment.State.WITHDRAWN)
+        FinalApprovalFactory(rfc_to_be=rfc, approved=timezone.now())
+
+        self.assertEqual(self._sets(), (set(), set()))
 
 
 class ClusterIsActiveTests(TestCase):
