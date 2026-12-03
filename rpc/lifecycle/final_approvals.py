@@ -9,14 +9,9 @@ from rpc.models import FinalApproval, RfcAuthor, RfcToBe
 
 
 def requested_date_for(rfc_to_be_id: int) -> datetime.datetime | None:
-    """Request date for a new approval: the current time if Final Review has started."""
-    started = (
-        RfcToBe.objects.filter(pk=rfc_to_be_id)
-        .with_final_review_started_at()
-        .values_list("final_review_started_at", flat=True)
-        .first()
-    )
-    return timezone.now() if started else None
+    """Return the request date for a new approval: now if in final review, else None."""
+    in_final_review = RfcToBe.objects.filter(pk=rfc_to_be_id).in_final_review().exists()
+    return timezone.now() if in_final_review else None
 
 
 def set_requested_on_final_review_start(rfc_to_be: RfcToBe) -> None:

@@ -1861,6 +1861,15 @@ class FinalApprovalRequestedDateTests(TestCase):
         approval = FinalApproval.objects.get(rfc_to_be=self.rfc)
         self.assertIsNotNone(approval.requested)
 
+    def test_author_added_after_final_review_withdrawn_is_undated(self, _fetch):
+        assignment = self.start_final_review()
+        assignment.state = Assignment.State.WITHDRAWN
+        assignment.save()
+        author = RfcAuthorFactory(rfc_to_be=self.rfc)
+        ensure_final_approval_for_author(author)
+        approval = FinalApproval.objects.get(rfc_to_be=self.rfc)
+        self.assertIsNone(approval.requested)
+
     def test_api_create_follows_final_review_start(self, _fetch):
         for started in (False, True):
             if started:
