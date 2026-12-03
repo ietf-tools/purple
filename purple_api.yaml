@@ -1754,6 +1754,28 @@ paths:
               schema:
                 $ref: "#/components/schemas/DocumentComment"
           description: ""
+    delete:
+      operationId: documents_comments_destroy
+      description: ViewSet for comments on an RfcToBe or datatracker Document
+      parameters:
+        - in: path
+          name: draft_name
+          schema:
+            type: string
+          required: true
+        - in: path
+          name: id
+          schema:
+            type: integer
+          description: A unique integer value identifying this rpc document comment.
+          required: true
+      tags:
+        - purple
+      security:
+        - cookieAuth: []
+      responses:
+        "204":
+          description: No response body
   /api/rpc/documents/{draft_name}/editorial_note/:
     get:
       operationId: documents_editorial_note_retrieve

@@ -2407,12 +2407,15 @@ class TlpBoilerplateChoiceNameViewSet(viewsets.ReadOnlyModelViewSet):
     serializer_class = NameSerializer
 
 
-@extend_schema_with_draft_name(actions=["list", "create", "update", "partial_update"])
+@extend_schema_with_draft_name(
+    actions=["list", "create", "update", "partial_update", "destroy"]
+)
 class DocumentCommentViewSet(
     AutoPermissionViewSetMixin,
     mixins.ListModelMixin,
     mixins.CreateModelMixin,
     mixins.UpdateModelMixin,
+    mixins.DestroyModelMixin,
     viewsets.GenericViewSet,
 ):
     """ViewSet for comments on an RfcToBe or datatracker Document"""
@@ -2967,7 +2970,7 @@ class RfcMailTemplatesList(views.APIView):
         elif stream_slug == "ise":
             interested_parties.add("rfc-ise@rfc-editor.org")
         elif stream_slug == "editorial":
-            interested_parties |= {"rswg-chairs@rfc-editor.org", "rsab@rfc-editor.org"}
+            interested_parties |= {"rswg-chairs@ietf.org", "rsab@rfc-editor.org"}
             publication_cc.add("rswg@rfc-editor.org")
         elif stream_slug == "ietf":
             if rfc_to_be.area:
