@@ -871,17 +871,7 @@ class QueueFilter(django_filters.FilterSet):
                 )
             ).distinct()
         elif value is False:
-            # has a final_review_editor assignment, ALL FinalApprovals are approved,
-            # and no uncompleted ActionHolders
-            return (
-                has_fre.filter(finalapproval__isnull=False)
-                .exclude(finalapproval__approved__isnull=True)
-                .exclude(
-                    actionholder_set__isnull=False,
-                    actionholder_set__completed__isnull=True,
-                )
-                .distinct()
-            )
+            return queryset.final_review_done()
         return queryset
 
     class Meta:

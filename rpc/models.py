@@ -128,6 +128,32 @@ class RfcToBeQuerySet(models.QuerySet):
     def in_queue(self):
         return self.filter(disposition__slug__in=("created", "in_progress"))
 
+    def final_review_done(self):
+        """Filter to documents whose final review is done.
+
+        A document's final review is done when it has a final review editor
+        assignment that is not withdrawn, at least one approval, all approvals
+        approved, and no active action holder.
+        """
+        return (
+            self.filter(
+                Exists(
+                    Assignment.objects.filter(
+                        rfc_to_be=OuterRef("pk"), role__slug="final_review_editor"
+                    ).exclude(state=Assignment.State.WITHDRAWN)
+                ),
+                Exists(FinalApproval.objects.filter(rfc_to_be=OuterRef("pk"))),
+            )
+            .exclude(
+                Exists(FinalApproval.objects.active().filter(rfc_to_be=OuterRef("pk")))
+            )
+            .exclude(
+                Exists(
+                    ActionHolder.objects.active().filter(target_rfctobe=OuterRef("pk"))
+                )
+            )
+        )
+
     def with_enqueued_at(self):
         HistoricalRfcToBe = RfcToBe.history.model
         enqueued_at_subquery = Subquery(
