@@ -28,6 +28,7 @@ from rpc.models import (
     NotificationReadMarker,
     RfcAuthor,
     RfcToBe,
+    RfcToBeBlockingReason,
     RpcDocumentComment,
     RpcPerson,
     RpcRelatedDocument,
@@ -44,6 +45,7 @@ from .factories import (
     ClusterFactory,
     DispositionNameFactory,
     FinalApprovalFactory,
+    LabelFactory,
     RfcAuthorFactory,
     RfcToBeFactory,
     RpcPersonFactory,
@@ -1859,4 +1861,60 @@ class EnqueueTests(TestCase):
         self.assertEqual(
             (assignment.role_id, assignment.person, assignment.state),
             ("enqueuer", person, Assignment.State.DONE),
+        )
+
+
+@patch("datatracker.models.DatatrackerPerson._fetch", return_value="Test Person")
+class WithdrawDocumentTests(TestCase):
+    """Withdrawing a document withdraws its active assignments."""
+
+    def setUp(self):
+        self.client.force_login(
+            get_user_model().objects.create_user(
+                username="withdraw-user", password="pw", name="Withdraw User"
+            )
+        )
+        self.rfc = RfcToBeFactory(
+            draft__name="draft-test-withdraw",
+            disposition=DispositionNameFactory(slug="in_progress"),
+        )
+        DispositionNameFactory(slug="withdrawn")
+        self.editor = AssignmentFactory(
+            rfc_to_be=self.rfc,
+            role=RpcRoleFactory(slug="first_editor"),
+            state=Assignment.State.IN_PROGRESS,
+        )
+
+    def withdraw(self):
+        with self.captureOnCommitCallbacks(execute=True):
+            resp = self.client.patch(
+                f"/api/rpc/documents/{self.rfc.draft.name}/",
+                data=json.dumps({"disposition_slug": "withdrawn"}),
+                content_type="application/json",
+            )
+        self.assertEqual(resp.status_code, 200, resp.content)
+
+    def test_active_assignment_is_withdrawn(self, _fetch):
+        self.withdraw()
+        self.editor.refresh_from_db()
+        self.assertEqual(self.editor.state, Assignment.State.WITHDRAWN)
+        self.assertFalse(self.rfc.assignment_set.active().exists())
+
+    def test_blocked_document_keeps_no_active_assignment(self, _fetch):
+        RpcRoleFactory(slug="blocked")
+        label = LabelFactory(slug="author-input-required")
+        with self.captureOnCommitCallbacks(execute=True):
+            self.rfc.labels.add(label)
+        self.assertTrue(self.rfc.assignment_set.filter(role__slug="blocked").active())
+
+        self.withdraw()
+        # A label change re-evaluates the block; it must not restore held work.
+        with self.captureOnCommitCallbacks(execute=True):
+            self.rfc.labels.remove(label)
+
+        self.assertFalse(self.rfc.assignment_set.active().exists())
+        self.assertTrue(
+            RfcToBeBlockingReason.objects.filter(
+                rfc_to_be=self.rfc, resolved__isnull=True
+            ).exists()
         )

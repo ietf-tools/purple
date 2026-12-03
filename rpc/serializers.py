@@ -21,6 +21,7 @@ from datatracker.models import DatatrackerPerson, Document
 from datatracker.rpcapi import datatracker_api, with_rpcapi
 from datatracker.utils import build_datatracker_url
 from rpc.lifecycle.activities import pending_activities
+from rpc.lifecycle.blocked_assignments import withdraw_assignments_for_rfc
 from rpc.lifecycle.metadata import MetadataComparator
 from rpc.lifecycle.repo import normalize_github_repo
 from rpc.stats.rollups import PUBLISHED_STATUS_ORDER, PUBLISHED_STREAMS
@@ -1139,7 +1140,15 @@ class RfcToBeSerializer(serializers.ModelSerializer):
         _resolve_person_field("stream_manager_id", "stream_manager")
         _resolve_person_field("shepherd_id", "shepherd")
         _resolve_person_field("iesg_contact_id", "iesg_contact")
-        return super().update(instance, validated_data)
+        was_withdrawn = instance.disposition_id == DispositionName.WITHDRAWN
+        with transaction.atomic():
+            instance = super().update(instance, validated_data)
+            if (
+                instance.disposition_id == DispositionName.WITHDRAWN
+                and not was_withdrawn
+            ):
+                withdraw_assignments_for_rfc(instance)
+        return instance
 
 
 def _person_label(pk) -> str:

@@ -296,6 +296,18 @@ def _close_blocked_assignments(rfc: RfcToBe) -> bool:
     return True
 
 
+def withdraw_assignments_for_rfc(rfc: RfcToBe) -> None:
+    """Withdraw the active assignments of a withdrawn document.
+
+    The 'blocked' assignment is withdrawn with them, so a later re-evaluation
+    finds no block to lift and restores no held work.
+    """
+    with transaction.atomic():
+        for assignment in rfc.assignment_set.active():
+            assignment.state = Assignment.State.WITHDRAWN
+            assignment.save(update_fields=["state"])
+
+
 def apply_blocked_assignment_for_rfc(rfc: RfcToBe) -> bool:
     """Compute blocked state and apply assignment transitions.
 
