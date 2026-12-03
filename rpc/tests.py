@@ -913,6 +913,62 @@ class RefqueueBlockingTests(TestCase):
         self.assertEqual(snap.history_change_reason, mod.CHANGE_REASON)
 
 
+class FinalReviewQuerySetTests(TestCase):
+    """in_final_review, final_review_done and final_review_pending."""
+
+    def _in_final_review(self, state=Assignment.State.IN_PROGRESS):
+        """Create an RfcToBe with a final review editor assignment in `state`."""
+        rfc = RfcToBeFactory()
+        role, _ = RpcRole.objects.get_or_create(
+            slug="final_review_editor", defaults={"name": "final_review_editor"}
+        )
+        AssignmentFactory(rfc_to_be=rfc, role=role, state=state)
+        return rfc
+
+    def _sets(self):
+        return (
+            set(RfcToBe.objects.final_review_pending()),
+            set(RfcToBe.objects.final_review_done()),
+        )
+
+    def test_approved_without_action_holder_is_done(self):
+        rfc = self._in_final_review()
+        FinalApprovalFactory(rfc_to_be=rfc, approved=timezone.now())
+
+        self.assertEqual(self._sets(), (set(), {rfc}))
+
+    def test_open_approval_is_pending(self):
+        rfc = self._in_final_review()
+        FinalApprovalFactory(rfc_to_be=rfc)
+
+        self.assertEqual(self._sets(), ({rfc}, set()))
+
+    def test_active_action_holder_is_pending(self):
+        rfc = self._in_final_review()
+        FinalApprovalFactory(rfc_to_be=rfc, approved=timezone.now())
+        RfcToBeActionHolderFactory(target_rfctobe=rfc)
+
+        self.assertEqual(self._sets(), ({rfc}, set()))
+
+    def test_no_approvals_is_pending(self):
+        rfc = self._in_final_review()
+
+        self.assertEqual(self._sets(), ({rfc}, set()))
+
+    def test_published_without_approvals_is_done(self):
+        rfc = self._in_final_review()
+        rfc.disposition = DispositionNameFactory(slug="published")
+        rfc.save()
+
+        self.assertEqual(self._sets(), (set(), {rfc}))
+
+    def test_withdrawn_final_review_assignment_is_neither(self):
+        rfc = self._in_final_review(state=Assignment.State.WITHDRAWN)
+        FinalApprovalFactory(rfc_to_be=rfc, approved=timezone.now())
+
+        self.assertEqual(self._sets(), (set(), set()))
+
+
 class ClusterIsActiveTests(TestCase):
     """A cluster is active while more than one document is unpublished, or while
     the one left still has a reference not yet received, directly or further down

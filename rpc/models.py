@@ -128,22 +128,26 @@ class RfcToBeQuerySet(models.QuerySet):
     def in_queue(self):
         return self.filter(disposition__slug__in=("created", "in_progress"))
 
+    def in_final_review(self):
+        """Filter to documents with a final review editor assignment not withdrawn."""
+        return self.filter(
+            Exists(
+                Assignment.objects.filter(
+                    rfc_to_be=OuterRef("pk"), role__slug="final_review_editor"
+                ).exclude(state=Assignment.State.WITHDRAWN)
+            )
+        )
+
     def final_review_done(self):
         """Filter to documents whose final review is done.
 
-        A document's final review is done when it has a final review editor
-        assignment that is not withdrawn, at least one approval, all approvals
+        A published document's final review is done. Otherwise it is done when
+        the document is in final review, has at least one approval, all approvals
         approved, and no active action holder.
         """
-        return (
-            self.filter(
-                Exists(
-                    Assignment.objects.filter(
-                        rfc_to_be=OuterRef("pk"), role__slug="final_review_editor"
-                    ).exclude(state=Assignment.State.WITHDRAWN)
-                ),
-                Exists(FinalApproval.objects.filter(rfc_to_be=OuterRef("pk"))),
-            )
+        approved = (
+            RfcToBe.objects.in_final_review()
+            .filter(Exists(FinalApproval.objects.filter(rfc_to_be=OuterRef("pk"))))
             .exclude(
                 Exists(FinalApproval.objects.active().filter(rfc_to_be=OuterRef("pk")))
             )
@@ -152,6 +156,15 @@ class RfcToBeQuerySet(models.QuerySet):
                     ActionHolder.objects.active().filter(target_rfctobe=OuterRef("pk"))
                 )
             )
+        )
+        return self.filter(
+            Q(disposition_id=DispositionName.PUBLISHED) | Q(pk__in=approved)
+        )
+
+    def final_review_pending(self):
+        """Filter to documents in final review whose final review is not done."""
+        return self.in_final_review().exclude(
+            pk__in=RfcToBe.objects.final_review_done()
         )
 
     def with_enqueued_at(self):
