@@ -129,14 +129,6 @@ def subtract_intervals(
     return result
 
 
-def intersect_intervals(
-    a: list[tuple[datetime.datetime, datetime.datetime]],
-    b: list[tuple[datetime.datetime, datetime.datetime]],
-) -> list[tuple[datetime.datetime, datetime.datetime]]:
-    """``a`` ∩ ``b`` (both merged, sorted, closed): ``a`` minus (``a`` minus ``b``)."""
-    return subtract_intervals(a, subtract_intervals(a, b))
-
-
 def overlap_seconds(
     intervals: list[tuple[datetime.datetime, datetime.datetime]],
     window_start: datetime.datetime,
