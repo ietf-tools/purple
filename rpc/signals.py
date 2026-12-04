@@ -6,6 +6,10 @@ from django.dispatch import receiver
 
 from .lifecycle.blocked_assignments import apply_blocked_assignment_for_rfc
 from .lifecycle.final_approvals import set_requested_on_final_review_start
+from .lifecycle.blocked_assignments import (
+    apply_blocked_assignment_for_rfc,
+    reference_loop,
+)
 from .models import (
     ActionHolder,
     Assignment,
@@ -17,10 +21,22 @@ from .models import (
 )
 
 
-def defer_apply(rfc: RfcToBe | None):
-    if not rfc:
-        return
-    transaction.on_commit(lambda: apply_blocked_assignment_for_rfc(rfc))
+def defer_apply(*rfcs: RfcToBe | None):
+    """Re-evaluate the given documents and their reference loops after commit.
+
+    The documents in a loop are unblocked together, so a change to one of them,
+    or to a document the loop references, affects all.
+    """
+    seen: set[int] = set()
+    for rfc in rfcs:
+        if not rfc or rfc.pk in seen:
+            continue
+        seen.add(rfc.pk)
+        others = reference_loop(rfc) - seen
+        seen |= others
+        to_apply = [rfc, *RfcToBe.objects.filter(pk__in=others)]
+        for doc in to_apply:
+            transaction.on_commit(lambda doc=doc: apply_blocked_assignment_for_rfc(doc))
 
 
 @receiver([post_save, post_delete], sender=Assignment)
@@ -31,12 +47,16 @@ def assignment_changed(sender, instance: Assignment, **kwargs):
     if rfc and kwargs.get("created") and instance.role_id == "final_review_editor":
         set_requested_on_final_review_start(rfc)
     defer_apply(rfc)
+    if not rfc:
+        return
     # Re-evaluate any RFC that has this rfc as a refqueue target
-    if rfc:
+    referrers = [
+        related.source
         for related in RpcRelatedDocument.objects.filter(
             target_rfctobe=rfc, relationship="refqueue"
-        ):
-            defer_apply(related.source)
+        )
+    ]
+    defer_apply(rfc, *referrers)
 
 
 @receiver([post_save, post_delete], sender=ActionHolder)
@@ -55,7 +75,11 @@ def actionholder_changed(sender, instance: ActionHolder, **kwargs):
 
 @receiver([post_save, post_delete], sender=RpcRelatedDocument)
 def related_doc_changed(sender, instance: RpcRelatedDocument, **kwargs):
-    defer_apply(getattr(instance, "source", None))
+    # The target too: removing a reference can take it out of a loop.
+    defer_apply(
+        getattr(instance, "source", None),
+        getattr(instance, "target_rfctobe", None),
+    )
 
 
 @receiver([post_save, post_delete], sender=ClusterMember)
