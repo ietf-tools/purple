@@ -74,10 +74,10 @@ def _repo_files(rfc_to_be: RfcToBe) -> dict[str, bytes]:
     xml = _download(f"{versioned}.xml")
     return {
         "README.md": f"# {name}\n".encode(),
-        f"{versioned}.txt": txt,
-        f"{versioned}.original": txt,
-        f"{versioned}.xml": xml,
-        f"{versioned}.original.xml": xml,
+        f"{name}.txt": txt,
+        f"{name}.original": txt,
+        f"{name}.xml": xml,
+        f"{name}.original.xml": xml,
     }
 
 
