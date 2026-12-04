@@ -1051,7 +1051,8 @@ class FinalApproval(models.Model):
     )
     # Note: as used, only the date components of requested / approved are significant.
     # The time component is customarily set to 12:00 UTC.
-    requested = models.DateTimeField(default=timezone.now)
+    # Empty until the document enters Final Review.
+    requested = models.DateTimeField(null=True, blank=True)
     approved = models.DateTimeField(null=True, blank=True)
     comment = models.TextField(blank=True)
 

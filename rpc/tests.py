@@ -1962,6 +1962,86 @@ class AuthorFinalApprovalSyncTests(TestCase):
 
 
 @patch("datatracker.models.DatatrackerPerson._fetch", return_value="Test Person")
+class FinalApprovalRequestedDateTests(TestCase):
+    """Approval requests are dated when the document enters Final Review."""
+
+    def setUp(self):
+        self.client.force_login(
+            get_user_model().objects.create_user(
+                username="requested-date-user", password="pw", name="Requested User"
+            )
+        )
+        self.rfc = RfcToBeFactory(draft__name="draft-test-requested-date")
+        self.approvals_url = (
+            f"/api/rpc/documents/{self.rfc.draft.name}/final_approvals/"
+        )
+
+    def start_final_review(self):
+        return AssignmentFactory(
+            rfc_to_be=self.rfc, role=RpcRoleFactory(slug="final_review_editor")
+        )
+
+    def test_author_added_before_final_review_is_undated(self, _fetch):
+        author = RfcAuthorFactory(rfc_to_be=self.rfc)
+        ensure_final_approval_for_author(author)
+        approval = FinalApproval.objects.get(rfc_to_be=self.rfc)
+        self.assertIsNone(approval.requested)
+
+    def test_final_review_start_dates_pending_requests(self, _fetch):
+        undated = FinalApprovalFactory(rfc_to_be=self.rfc)
+        approved = FinalApprovalFactory(rfc_to_be=self.rfc, approved=timezone.now())
+        earlier = timezone.now() - timedelta(days=3)
+        dated = FinalApprovalFactory(rfc_to_be=self.rfc, requested=earlier)
+        self.start_final_review()
+        undated.refresh_from_db()
+        approved.refresh_from_db()
+        dated.refresh_from_db()
+        self.assertIsNotNone(undated.requested)
+        self.assertIsNone(approved.requested)
+        self.assertEqual(dated.requested, earlier)
+        self.assertTrue(undated.history.filter(requested__isnull=False).exists())
+
+    def test_another_final_review_editor_keeps_the_date(self, _fetch):
+        approval = FinalApprovalFactory(rfc_to_be=self.rfc)
+        self.start_final_review()
+        approval.refresh_from_db()
+        first = approval.requested
+        self.start_final_review()
+        approval.refresh_from_db()
+        self.assertEqual(approval.requested, first)
+
+    def test_author_added_during_final_review_is_dated(self, _fetch):
+        self.start_final_review()
+        author = RfcAuthorFactory(rfc_to_be=self.rfc)
+        ensure_final_approval_for_author(author)
+        approval = FinalApproval.objects.get(rfc_to_be=self.rfc)
+        self.assertIsNotNone(approval.requested)
+
+    def test_author_added_after_final_review_withdrawn_is_undated(self, _fetch):
+        assignment = self.start_final_review()
+        assignment.state = Assignment.State.WITHDRAWN
+        assignment.save()
+        author = RfcAuthorFactory(rfc_to_be=self.rfc)
+        ensure_final_approval_for_author(author)
+        approval = FinalApproval.objects.get(rfc_to_be=self.rfc)
+        self.assertIsNone(approval.requested)
+
+    def test_api_create_follows_final_review_start(self, _fetch):
+        for started in (False, True):
+            if started:
+                self.start_final_review()
+            person = DatatrackerPersonFactory()
+            resp = self.client.post(
+                self.approvals_url,
+                data=json.dumps({"approver_person_id": person.datatracker_id}),
+                content_type="application/json",
+            )
+            self.assertEqual(resp.status_code, 201, resp.content)
+            with self.subTest(started=started):
+                self.assertEqual(resp.json()["requested"] is not None, started)
+
+
+@patch("datatracker.models.DatatrackerPerson._fetch", return_value="Test Person")
 @patch("rpc.serializers.compute_deep_references_task")
 @patch("rpc.api.set_stream_manager_task")
 class ImportRequestsAuthorApprovalsTests(TestCase):

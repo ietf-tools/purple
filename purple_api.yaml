@@ -4441,6 +4441,7 @@ components:
           type: string
           format: date-time
           readOnly: true
+          nullable: true
         approver:
           allOf:
             - $ref: "#/components/schemas/BaseDatatrackerPerson"
@@ -4873,6 +4874,7 @@ components:
           type: string
           format: date-time
           readOnly: true
+          nullable: true
         approver:
           allOf:
             - $ref: "#/components/schemas/BaseDatatrackerPerson"

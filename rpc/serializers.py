@@ -22,6 +22,7 @@ from datatracker.rpcapi import datatracker_api, with_rpcapi
 from datatracker.utils import build_datatracker_url
 from rpc.lifecycle.activities import pending_activities
 from rpc.lifecycle.blocked_assignments import withdraw_assignments_for_rfc
+from rpc.lifecycle.final_approvals import requested_date_for
 from rpc.lifecycle.metadata import MetadataComparator
 from rpc.lifecycle.repo import normalize_github_repo
 from rpc.stats.rollups import PUBLISHED_STATUS_ORDER, PUBLISHED_STREAMS
@@ -677,7 +678,7 @@ class FinalApprovalSerializer(serializers.Serializer):
 
     id = serializers.IntegerField(read_only=True)
     rfc_to_be = MinimalRfcToBeSerializer(read_only=True)
-    requested = serializers.DateTimeField(read_only=True)
+    requested = serializers.DateTimeField(read_only=True, allow_null=True)
     approver = BaseDatatrackerPersonSerializer(read_only=True)
     approver_is_editor = serializers.SerializerMethodField()
     approved = serializers.DateTimeField(required=False, allow_null=True)
@@ -2569,6 +2570,7 @@ class CreateFinalApprovalSerializer(FinalApprovalSerializer):
         return FinalApproval.objects.create(
             approver=approver_dt_person,
             overriding_approver=overriding_approver_dt_person,
+            requested=requested_date_for(validated_data["rfc_to_be"].pk),
             **validated_data,
         )
 

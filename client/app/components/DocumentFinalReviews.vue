@@ -273,16 +273,8 @@ const columns = [
 
 type FinalApprovalStatus = 'pending' | 'approved'
 
-const finalApprovalToStatus = (finalApproval: FinalApproval): FinalApprovalStatus => {
-  if (finalApproval.approved) {
-    return 'approved'
-  }
-  if (finalApproval.requested) {
-    return 'pending'
-  }
-  console.error('Unable to convert finalApproval', finalApproval)
-  throw Error('Unable to convert finalApproval. See console.')
-}
+const finalApprovalToStatus = (finalApproval: FinalApproval): FinalApprovalStatus =>
+  finalApproval.approved ? 'approved' : 'pending'
 
 const sorting = ref<SortingState>([])
 

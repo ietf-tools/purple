@@ -8,6 +8,7 @@ from .lifecycle.blocked_assignments import (
     apply_blocked_assignment_for_rfc,
     reference_loop,
 )
+from .lifecycle.final_approvals import set_requested_on_final_review_start
 from .models import (
     ActionHolder,
     Assignment,
@@ -44,6 +45,8 @@ def assignment_changed(sender, instance: Assignment, **kwargs):
     rfc = getattr(instance, "rfc_to_be", None)
     if not rfc:
         return
+    if kwargs.get("created") and instance.role_id == "final_review_editor":
+        set_requested_on_final_review_start(rfc)
     # Re-evaluate any RFC that has this rfc as a refqueue target
     referrers = [
         related.source
