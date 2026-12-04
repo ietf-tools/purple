@@ -4604,8 +4604,6 @@ components:
             * `no_actions` - This document has no IANA actions
             * `not_completed` - IANA has not completed actions in draft
             * `completed` - IANA has completed actions in draft
-            * `changes_required` - Changes to registries are required due to RFC edits
-            * `reconciled` - IANA has reconciled changes between draft and RFC
         consensus:
           type: boolean
           nullable: true
@@ -5002,15 +5000,11 @@ components:
         - no_actions
         - not_completed
         - completed
-        - changes_required
-        - reconciled
       type: string
       description: |-
         * `no_actions` - This document has no IANA actions
         * `not_completed` - IANA has not completed actions in draft
         * `completed` - IANA has completed actions in draft
-        * `changes_required` - Changes to registries are required due to RFC edits
-        * `reconciled` - IANA has reconciled changes between draft and RFC
     KindEnum:
       enum:
         - blocked
@@ -5754,8 +5748,6 @@ components:
             * `no_actions` - This document has no IANA actions
             * `not_completed` - IANA has not completed actions in draft
             * `completed` - IANA has completed actions in draft
-            * `changes_required` - Changes to registries are required due to RFC edits
-            * `reconciled` - IANA has reconciled changes between draft and RFC
         repository:
           type: string
           description: Repository name (e.g., ietf-tools/purple)
@@ -6810,8 +6802,6 @@ components:
             * `no_actions` - This document has no IANA actions
             * `not_completed` - IANA has not completed actions in draft
             * `completed` - IANA has completed actions in draft
-            * `changes_required` - Changes to registries are required due to RFC edits
-            * `reconciled` - IANA has reconciled changes between draft and RFC
         repository:
           type: string
           description: Repository name (e.g., ietf-tools/purple)
