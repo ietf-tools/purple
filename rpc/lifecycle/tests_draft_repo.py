@@ -92,10 +92,10 @@ class CreateDraftRepoTests(TestCase):
             self.committed_files(),
             {
                 "README.md": f"# {NAME}\n".encode(),
-                f"{NAME}-03.txt": b"txt",
-                f"{NAME}-03.original": b"txt",
-                f"{NAME}-03.xml": b"<x/>",
-                f"{NAME}-03.original.xml": b"<x/>",
+                f"{NAME}.txt": b"txt",
+                f"{NAME}.original": b"txt",
+                f"{NAME}.xml": b"<x/>",
+                f"{NAME}.original.xml": b"<x/>",
             },
         )
         message, _tree, parents = self.repo.create_git_commit.call_args.args
