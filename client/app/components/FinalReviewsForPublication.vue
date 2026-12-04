@@ -25,6 +25,7 @@
         <col class="w-28" />
         <col class="w-28" />
         <col class="w-96" />
+        <col class="w-48" />
       </colgroup>
       <RpcThead>
         <tr v-for="headerGroup in table.getHeaderGroups()" :key="headerGroup.id">
@@ -73,7 +74,7 @@
 <script setup lang="ts">
 import type { AsyncDataRequestStatus, NuxtError } from '#app'
 import { DateTime } from 'luxon'
-import { Anchor, Icon, RpcLabel } from '#components'
+import { Anchor, AssignmentModal, BaseBadge, BaseButton, Icon, RpcLabel } from '#components'
 import {
   FlexRender,
   getCoreRowModel,
@@ -83,7 +84,14 @@ import {
   getSortedRowModel,
   type SortingState
 } from '@tanstack/vue-table'
-import type { Label, QueueItem, RpcPerson } from '~/purple_client'
+import type { Assignment, Label, QueueItem, RpcPerson } from '~/purple_client'
+import { StateEnum } from '~/purple_client'
+import { overlayModalKey } from '~/providers/providerKeys'
+import {
+  calculatePeopleWorkload,
+  currentAssignments,
+  type AssignmentMessageProps
+} from '~/utils/queue'
 import { ANCHOR_STYLE } from '~/utils/html'
 import type { HeadingLevel } from '~/utils/html'
 
@@ -93,9 +101,44 @@ type Props = {
   status: AsyncDataRequestStatus
   headingLevel?: HeadingLevel
   people: RpcPerson[]
+  onAssignmentChange: () => void
 }
 
 const props = withDefaults(defineProps<Props>(), { headingLevel: 2 })
+
+const api = useApi()
+const overlayModal = inject(overlayModalKey)
+
+const openAssignmentModal = async (
+  rfcToBeId: number,
+  role: Assignment['role'],
+  assignments?: Assignment[]
+) => {
+  if (!overlayModal) {
+    throw Error(`Expected modal provider ${JSON.stringify({ overlayModalKey })}`)
+  }
+  try {
+    const [clusters, queueItems] = await Promise.all([api.clustersList(), api.queueList()])
+    await overlayModal.openOverlayModal({
+      component: AssignmentModal,
+      componentProps: {
+        message: {
+          rfcToBeId,
+          role,
+          assignments: currentAssignments(assignments)
+        } satisfies AssignmentMessageProps,
+        people: props.people,
+        peopleWorkload: calculatePeopleWorkload(clusters, queueItems),
+        clusters,
+        onSuccess: props.onAssignmentChange
+      }
+    })
+  } catch (e) {
+    if (e !== undefined) {
+      console.error(e)
+    }
+  }
+}
 
 const selectedLabels = ref<Set<string>>(new Set())
 
@@ -208,6 +251,39 @@ const columns = [
       sortAssignees(rowA.getValue(columnId), props.people).localeCompare(
         sortAssignees(rowB.getValue(columnId), props.people)
       )
+  }),
+  columnHelper.accessor('pendingActivities', {
+    header: 'Pending Activities',
+    cell: (data) => {
+      const pendingActivities = data.getValue()
+      const rfcToBeId = data.row.original.id
+      if (!pendingActivities?.length || rfcToBeId === undefined) return undefined
+      const isBlocked =
+        data.row.original.assignmentSet?.some(
+          (a) => a.role === 'blocked' && a.state === StateEnum.InProgress
+        ) ?? false
+      return h(
+        'ul',
+        { class: 'flex flex-col gap-3' },
+        pendingActivities.map((rpcRole) =>
+          h('li', { class: 'flex flex-row gap-2' }, [
+            h('div', h(BaseBadge, { label: rpcRole.name })),
+            !isBlocked &&
+              h(
+                BaseButton,
+                {
+                  btnType: 'outline',
+                  size: 'xs',
+                  onClick: () =>
+                    openAssignmentModal(rfcToBeId, rpcRole.slug, data.row.original.assignmentSet)
+                },
+                () => 'Assign'
+              )
+          ])
+        )
+      )
+    },
+    enableSorting: false
   }),
   columnHelper.accessor('finalReviewStartedAt', {
     header: 'Final Review Start',
