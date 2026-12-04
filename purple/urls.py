@@ -159,6 +159,11 @@ urlpatterns = [
         name="document-editorial-note",
     ),
     path(
+        "api/rpc/clusters/<int:number>/note/",
+        rpc_api.ClusterNoteView.as_view(),
+        name="cluster-note",
+    ),
+    path(
         "api/rpc/mailtemplate/<int:rfctobe_id>/",
         rpc_api.RfcMailTemplatesList.as_view(),
     ),

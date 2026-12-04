@@ -39,6 +39,7 @@ from .models import (
     Capability,
     Cluster,
     ClusterMember,
+    ClusterNote,
     DispositionName,
     DocRelationshipName,
     EditorialNote,
@@ -2522,6 +2523,21 @@ class EditorialNoteSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = EditorialNote
+        fields = ["text", "updated_at", "updated_by"]
+
+
+class ClusterNoteSerializer(serializers.ModelSerializer):
+    """Serialize the note for a Cluster.
+
+    Also used for a note that has never been saved, so updated_at can be null.
+    """
+
+    text = serializers.CharField(allow_blank=True)
+    updated_at = serializers.DateTimeField(read_only=True, allow_null=True)
+    updated_by = BaseDatatrackerPersonSerializer(read_only=True)
+
+    class Meta:
+        model = ClusterNote
         fields = ["text", "updated_at", "updated_by"]
 
 
