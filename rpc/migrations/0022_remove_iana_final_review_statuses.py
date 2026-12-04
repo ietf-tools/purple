@@ -5,7 +5,7 @@ from django.db import migrations, models
 
 class Migration(migrations.Migration):
     dependencies = [
-        ("rpc", "0020_notification_repo_event_types"),
+        ("rpc", "0021_finalapproval_requested_until_final_review"),
     ]
 
     operations = [
