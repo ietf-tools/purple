@@ -26,7 +26,6 @@ from django.db.models import (
 )
 from django.db.models.functions import Greatest
 from django.utils import timezone
-from rules import always_deny
 from rules.contrib.models import RulesModel
 from simple_history.models import HistoricalRecords
 
@@ -129,6 +128,45 @@ def validate_not_unusable_rfc_number(value):
 class RfcToBeQuerySet(models.QuerySet):
     def in_queue(self):
         return self.filter(disposition__slug__in=("created", "in_progress"))
+
+    def in_final_review(self):
+        """Filter to documents with a final review editor assignment not withdrawn."""
+        return self.filter(
+            Exists(
+                Assignment.objects.filter(
+                    rfc_to_be=OuterRef("pk"), role__slug="final_review_editor"
+                ).exclude(state=Assignment.State.WITHDRAWN)
+            )
+        )
+
+    def final_review_done(self):
+        """Filter to documents whose final review is done.
+
+        A published document's final review is done. Otherwise it is done when
+        the document is in final review, has at least one approval, all approvals
+        approved, and no active action holder.
+        """
+        approved = (
+            RfcToBe.objects.in_final_review()
+            .filter(Exists(FinalApproval.objects.filter(rfc_to_be=OuterRef("pk"))))
+            .exclude(
+                Exists(FinalApproval.objects.active().filter(rfc_to_be=OuterRef("pk")))
+            )
+            .exclude(
+                Exists(
+                    ActionHolder.objects.active().filter(target_rfctobe=OuterRef("pk"))
+                )
+            )
+        )
+        return self.filter(
+            Q(disposition_id=DispositionName.PUBLISHED) | Q(pk__in=approved)
+        )
+
+    def final_review_pending(self):
+        """Filter to documents in final review whose final review is not done."""
+        return self.in_final_review().exclude(
+            pk__in=RfcToBe.objects.final_review_done()
+        )
 
     def with_enqueued_at(self):
         HistoricalRfcToBe = RfcToBe.history.model
@@ -1059,7 +1097,8 @@ class FinalApproval(models.Model):
     )
     # Note: as used, only the date components of requested / approved are significant.
     # The time component is customarily set to 12:00 UTC.
-    requested = models.DateTimeField(default=timezone.now)
+    # Empty until the document enters Final Review.
+    requested = models.DateTimeField(null=True, blank=True)
     approved = models.DateTimeField(null=True, blank=True)
     comment = models.TextField(blank=True)
 
@@ -1260,7 +1299,7 @@ class RpcDocumentComment(RulesModel):
         rules_permissions = {
             "add": is_rpc_person,
             "change": is_comment_author,
-            "delete": always_deny,
+            "delete": is_comment_author,
             "view": is_rpc_person,
         }
 

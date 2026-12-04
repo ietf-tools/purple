@@ -16,6 +16,7 @@ from datatracker.factories import DatatrackerPersonFactory, DocumentFactory
 from datatracker.models import Document
 from rpc.models import (
     AdditionalEmail,
+    ApprovalLogMessage,
     Assignment,
     BlockingReason,
     Cluster,
@@ -27,6 +28,8 @@ from rpc.models import (
     NotificationReadMarker,
     RfcAuthor,
     RfcToBe,
+    RfcToBeBlockingReason,
+    RpcDocumentComment,
     RpcPerson,
     RpcRelatedDocument,
     RpcRole,
@@ -42,7 +45,9 @@ from .factories import (
     ClusterFactory,
     DispositionNameFactory,
     FinalApprovalFactory,
+    LabelFactory,
     RfcAuthorFactory,
+    RfcToBeActionHolderFactory,
     RfcToBeFactory,
     RpcPersonFactory,
     RpcRoleFactory,
@@ -53,6 +58,7 @@ from .factories import (
     UnusableRfcNumberFactory,
 )
 from .lifecycle.blocked_assignments import (
+    apply_blocked_assignment_for_rfc,
     apply_manual_block,
     apply_manual_unblock,
     get_block_reasons,
@@ -722,6 +728,130 @@ class RefqueueBlockingTests(TestCase):
 
         self.assertIn(BlockingReason.REFQUEUE_PUBLISH_INCOMPLETE, reasons)
 
+    def _source_in_final_review(self):
+        source = RfcToBeFactory()
+        for slug in (
+            "enqueuer",
+            "formatting",
+            "ref_checker",
+            "first_editor",
+            "second_editor",
+        ):
+            self._done(source, slug)
+        AssignmentFactory(
+            rfc_to_be=source,
+            role=self._role("final_review_editor"),
+            state=Assignment.State.IN_PROGRESS,
+        )
+        return source
+
+    def _approved(self, rfc):
+        FinalApprovalFactory(rfc_to_be=rfc, approved=timezone.now())
+
+    def test_approved_doc_blocks_on_normref_pending_approval(self):
+        source = self._source_in_final_review()
+        self._approved(source)
+        target = RfcToBeFactory()
+        FinalApprovalFactory(rfc_to_be=target)
+        RpcRelatedDocument.objects.create(
+            source=source, relationship=self._refqueue(), target_rfctobe=target
+        )
+
+        reasons = get_block_reasons(source)
+
+        self.assertEqual(reasons, {BlockingReason.REFQUEUE_PUBLISH_INCOMPLETE})
+
+    def test_approved_doc_blocks_on_normref_before_final_review(self):
+        source = self._source_in_final_review()
+        self._approved(source)
+        target = RfcToBeFactory()
+        RpcRelatedDocument.objects.create(
+            source=source, relationship=self._refqueue(), target_rfctobe=target
+        )
+
+        reasons = get_block_reasons(source)
+
+        self.assertEqual(reasons, {BlockingReason.REFQUEUE_PUBLISH_INCOMPLETE})
+
+    def test_approved_doc_blocks_on_approved_normref_before_final_review(self):
+        source = self._source_in_final_review()
+        self._approved(source)
+        target = RfcToBeFactory()
+        self._approved(target)
+        RpcRelatedDocument.objects.create(
+            source=source, relationship=self._refqueue(), target_rfctobe=target
+        )
+
+        reasons = get_block_reasons(source)
+
+        self.assertEqual(reasons, {BlockingReason.REFQUEUE_PUBLISH_INCOMPLETE})
+
+    def test_approved_doc_blocks_on_normref_action_holder(self):
+        source = self._source_in_final_review()
+        self._approved(source)
+        target = self._source_in_final_review()
+        self._approved(target)
+        holder = RfcToBeActionHolderFactory(target_rfctobe=target)
+        RpcRelatedDocument.objects.create(
+            source=source, relationship=self._refqueue(), target_rfctobe=target
+        )
+        apply_blocked_assignment_for_rfc(source)
+        open_reasons = source.rfctobeblockingreason_set.filter(resolved__isnull=True)
+        self.assertEqual(
+            set(open_reasons.values_list("reason_id", flat=True)),
+            {BlockingReason.REFQUEUE_PUBLISH_INCOMPLETE},
+        )
+
+        with self.captureOnCommitCallbacks(execute=True):
+            holder.completed = timezone.now()
+            holder.save()
+
+        self.assertFalse(open_reasons.exists())
+
+    def test_approved_docs_referencing_each_other_do_not_block(self):
+        source = self._source_in_final_review()
+        self._approved(source)
+        target = self._source_in_final_review()
+        self._approved(target)
+        for a, b in ((source, target), (target, source)):
+            RpcRelatedDocument.objects.create(
+                source=a, relationship=self._refqueue(), target_rfctobe=b
+            )
+
+        self.assertEqual(get_block_reasons(source), set())
+        self.assertEqual(get_block_reasons(target), set())
+
+    def test_doc_without_approvals_does_not_block_on_normref(self):
+        source = self._source_in_final_review()
+        target = RfcToBeFactory()
+        FinalApprovalFactory(rfc_to_be=target)
+        RpcRelatedDocument.objects.create(
+            source=source, relationship=self._refqueue(), target_rfctobe=target
+        )
+
+        self.assertEqual(get_block_reasons(source), set())
+
+    def test_normref_approval_unblocks_referring_doc(self):
+        source = self._source_in_final_review()
+        self._approved(source)
+        target = self._source_in_final_review()
+        approval = FinalApprovalFactory(rfc_to_be=target)
+        RpcRelatedDocument.objects.create(
+            source=source, relationship=self._refqueue(), target_rfctobe=target
+        )
+        apply_blocked_assignment_for_rfc(source)
+        self.assertTrue(
+            source.rfctobeblockingreason_set.filter(resolved__isnull=True).exists()
+        )
+
+        with self.captureOnCommitCallbacks(execute=True):
+            approval.approved = timezone.now()
+            approval.save()
+
+        self.assertFalse(
+            source.rfctobeblockingreason_set.filter(resolved__isnull=True).exists()
+        )
+
     def _not_received(self):
         rel, _ = DocRelationshipName.objects.get_or_create(
             slug="not-received", defaults={"name": "not-received"}
@@ -856,6 +986,218 @@ class RefsReceivedAtTests(TestCase):
         )
 
         self.assertIsNone(self._refs_received_at(source))
+
+
+class ReferenceLoopPublishTests(TestCase):
+    """Documents referencing each other move on to publishing together."""
+
+    BEFORE_PUBLISHING = (
+        "enqueuer",
+        "formatting",
+        "ref_checker",
+        "first_editor",
+        "second_editor",
+    )
+
+    def setUp(self):
+        RpcRole.objects.get_or_create(slug="blocked", defaults={"name": "blocked"})
+
+    def _role(self, slug):
+        role, _ = RpcRole.objects.get_or_create(slug=slug, defaults={"name": slug})
+        return role
+
+    def _in_final_review(self):
+        """Create an RfcToBe in final review; return it and the assignment."""
+        rfc = RfcToBeFactory()
+        for slug in self.BEFORE_PUBLISHING:
+            AssignmentFactory(
+                rfc_to_be=rfc, role=self._role(slug), state=Assignment.State.DONE
+            )
+        final_review = AssignmentFactory(
+            rfc_to_be=rfc,
+            role=self._role("final_review_editor"),
+            state=Assignment.State.IN_PROGRESS,
+        )
+        return rfc, final_review
+
+    def _at_publishing(self):
+        """Create an RfcToBe with final review done and no publisher yet."""
+        rfc, final_review = self._in_final_review()
+        final_review.state = Assignment.State.DONE
+        final_review.save()
+        return rfc
+
+    def _ref(self, source, target):
+        relationship, _ = DocRelationshipName.objects.get_or_create(
+            slug="refqueue", defaults={"name": "refqueue"}
+        )
+        RpcRelatedDocument.objects.create(
+            source=source, relationship=relationship, target_rfctobe=target
+        )
+
+    def _waits_on_reference(self, rfc):
+        return BlockingReason.REFQUEUE_PUBLISH_INCOMPLETE in get_block_reasons(rfc)
+
+    def _blocked(self, rfc):
+        return rfc.assignment_set.filter(role__slug="blocked").active().exists()
+
+    def test_two_documents_referencing_each_other_do_not_wait(self):
+        a = self._at_publishing()
+        b = self._at_publishing()
+        self._ref(a, b)
+        self._ref(b, a)
+
+        self.assertFalse(self._waits_on_reference(a))
+        self.assertFalse(self._waits_on_reference(b))
+
+    def test_loop_waits_for_its_last_final_review(self):
+        a = self._at_publishing()
+        b, _ = self._in_final_review()
+        self._ref(a, b)
+        self._ref(b, a)
+
+        self.assertTrue(self._waits_on_reference(a))
+
+    def test_three_document_loop_does_not_wait(self):
+        a = self._at_publishing()
+        b = self._at_publishing()
+        c = self._at_publishing()
+        self._ref(a, b)
+        self._ref(b, c)
+        self._ref(c, a)
+
+        for rfc in (a, b, c):
+            self.assertFalse(self._waits_on_reference(rfc))
+
+    def test_one_way_reference_still_waits_for_its_publisher(self):
+        a = self._at_publishing()
+        b = self._at_publishing()
+        self._ref(a, b)
+
+        self.assertTrue(self._waits_on_reference(a))
+
+    def test_loop_waits_for_reference_leaving_it(self):
+        a = self._at_publishing()
+        b = self._at_publishing()
+        outside, _ = self._in_final_review()
+        self._ref(a, b)
+        self._ref(b, a)
+        self._ref(b, outside)
+
+        # a only references b, but must not be published ahead of it
+        self.assertTrue(self._waits_on_reference(a))
+        self.assertTrue(self._waits_on_reference(b))
+
+    def test_publisher_on_reference_leaving_loop_unblocks_the_loop(self):
+        with self.captureOnCommitCallbacks(execute=True):
+            a = self._at_publishing()
+            b = self._at_publishing()
+            outside = self._at_publishing()
+            self._ref(a, b)
+            self._ref(b, a)
+            self._ref(b, outside)
+        self.assertTrue(self._blocked(a))
+        self.assertTrue(self._blocked(b))
+
+        with self.captureOnCommitCallbacks(execute=True):
+            AssignmentFactory(
+                rfc_to_be=outside,
+                role=self._role("publisher"),
+                state=Assignment.State.IN_PROGRESS,
+            )
+
+        self.assertFalse(self._blocked(a))
+        self.assertFalse(self._blocked(b))
+
+    def test_removing_a_reference_ends_the_loop(self):
+        with self.captureOnCommitCallbacks(execute=True):
+            a = self._at_publishing()
+            b = self._at_publishing()
+            self._ref(a, b)
+            self._ref(b, a)
+        self.assertFalse(self._blocked(b))
+
+        with self.captureOnCommitCallbacks(execute=True):
+            RpcRelatedDocument.objects.get(source=a, target_rfctobe=b).delete()
+
+        # b still references a, which has no publisher
+        self.assertTrue(self._blocked(b))
+        self.assertFalse(self._blocked(a))
+
+    def test_last_final_review_unblocks_the_whole_loop(self):
+        with self.captureOnCommitCallbacks(execute=True):
+            a = self._at_publishing()
+            b = self._at_publishing()
+            c, c_final_review = self._in_final_review()
+            self._ref(a, b)
+            self._ref(b, c)
+            self._ref(c, a)
+        self.assertTrue(self._blocked(a))
+        self.assertTrue(self._blocked(b))
+
+        with self.captureOnCommitCallbacks(execute=True):
+            c_final_review.state = Assignment.State.DONE
+            c_final_review.save()
+
+        # a only references b, so it is re-evaluated through the loop
+        self.assertFalse(self._blocked(a))
+        self.assertFalse(self._blocked(b))
+
+
+class FinalReviewQuerySetTests(TestCase):
+    """in_final_review, final_review_done and final_review_pending."""
+
+    def _in_final_review(self, state=Assignment.State.IN_PROGRESS):
+        """Create an RfcToBe with a final review editor assignment in `state`."""
+        rfc = RfcToBeFactory()
+        role, _ = RpcRole.objects.get_or_create(
+            slug="final_review_editor", defaults={"name": "final_review_editor"}
+        )
+        AssignmentFactory(rfc_to_be=rfc, role=role, state=state)
+        return rfc
+
+    def _sets(self):
+        return (
+            set(RfcToBe.objects.final_review_pending()),
+            set(RfcToBe.objects.final_review_done()),
+        )
+
+    def test_approved_without_action_holder_is_done(self):
+        rfc = self._in_final_review()
+        FinalApprovalFactory(rfc_to_be=rfc, approved=timezone.now())
+
+        self.assertEqual(self._sets(), (set(), {rfc}))
+
+    def test_open_approval_is_pending(self):
+        rfc = self._in_final_review()
+        FinalApprovalFactory(rfc_to_be=rfc)
+
+        self.assertEqual(self._sets(), ({rfc}, set()))
+
+    def test_active_action_holder_is_pending(self):
+        rfc = self._in_final_review()
+        FinalApprovalFactory(rfc_to_be=rfc, approved=timezone.now())
+        RfcToBeActionHolderFactory(target_rfctobe=rfc)
+
+        self.assertEqual(self._sets(), ({rfc}, set()))
+
+    def test_no_approvals_is_pending(self):
+        rfc = self._in_final_review()
+
+        self.assertEqual(self._sets(), ({rfc}, set()))
+
+    def test_published_without_approvals_is_done(self):
+        rfc = self._in_final_review()
+        rfc.disposition = DispositionNameFactory(slug="published")
+        rfc.save()
+
+        self.assertEqual(self._sets(), (set(), {rfc}))
+
+    def test_withdrawn_final_review_assignment_is_neither(self):
+        rfc = self._in_final_review(state=Assignment.State.WITHDRAWN)
+        FinalApprovalFactory(rfc_to_be=rfc, approved=timezone.now())
+
+        self.assertEqual(self._sets(), (set(), set()))
 
 
 class ClusterIsActiveTests(TestCase):
@@ -1143,6 +1485,84 @@ class NotificationDotTests(TestCase):
         resp = self.client.post("/api/rpc/notifications/mark_read/")
         self.assertEqual(resp.status_code, 204, resp.content)
         self.assertFalse(NotificationReadMarker.objects.exists())
+
+
+class DocumentCommentDeleteTests(TestCase):
+    def setUp(self):
+        self.people = {}
+        patcher = patch("rpcauth.models.User.datatracker_person", autospec=True)
+        mock = patcher.start()
+        self.addCleanup(patcher.stop)
+        mock.side_effect = lambda user: self.people.get(user.pk)
+
+        self.rfc_to_be = RfcToBeFactory(
+            draft=DocumentFactory(name="draft-with-comment", pages=5)
+        )
+        self.author = self._make_user("comment-author")
+        self.comment = RpcDocumentComment.objects.create(
+            rfc_to_be=self.rfc_to_be,
+            comment="obsolete",
+            by=self.people[self.author.pk],
+        )
+        self.url = reverse(
+            "documents-comments-detail",
+            kwargs={"draft_name": self.rfc_to_be.draft.name, "pk": self.comment.pk},
+        )
+
+    def _make_user(self, username):
+        user = get_user_model().objects.create_user(
+            username=username, password="test-password", name=username
+        )
+        person = RpcPersonFactory().datatracker_person
+        # The factory builds datatracker_id as a string; reload for the stored value.
+        person.refresh_from_db()
+        self.people[user.pk] = person
+        return user
+
+    def test_author_deletes_own_comment(self):
+        self.client.force_login(self.author)
+
+        resp = self.client.delete(self.url)
+
+        self.assertEqual(resp.status_code, 204, resp.content)
+        self.assertFalse(RpcDocumentComment.objects.filter(pk=self.comment.pk).exists())
+        self.assertTrue(
+            RpcDocumentComment.history.filter(
+                id=self.comment.pk, history_type="-"
+            ).exists()
+        )
+
+    def test_other_rpc_person_cannot_delete(self):
+        self.client.force_login(self._make_user("other-editor"))
+
+        resp = self.client.delete(self.url)
+
+        self.assertEqual(resp.status_code, 403, resp.content)
+        self.assertTrue(RpcDocumentComment.objects.filter(pk=self.comment.pk).exists())
+
+
+class ApprovalLogMessageDeleteTests(TestCase):
+    def test_another_user_deletes_log_message(self):
+        rfc_to_be = RfcToBeFactory(
+            draft=DocumentFactory(name="draft-with-log", pages=5)
+        )
+        message = ApprovalLogMessage.objects.create(
+            rfc_to_be=rfc_to_be, log_message="obsolete", by=DatatrackerPersonFactory()
+        )
+        user = get_user_model().objects.create_user(
+            username="log-user", password="test-password", name="Log User"
+        )
+        self.client.force_login(user)
+
+        resp = self.client.delete(
+            reverse(
+                "documents-approval-log-messages-detail",
+                kwargs={"draft_name": rfc_to_be.draft.name, "pk": message.pk},
+            )
+        )
+
+        self.assertEqual(resp.status_code, 204, resp.content)
+        self.assertFalse(ApprovalLogMessage.objects.filter(pk=message.pk).exists())
 
 
 @patch("datatracker.models.DatatrackerPerson._fetch", return_value="Test Person")
@@ -1613,6 +2033,86 @@ class AuthorFinalApprovalSyncTests(TestCase):
 
 
 @patch("datatracker.models.DatatrackerPerson._fetch", return_value="Test Person")
+class FinalApprovalRequestedDateTests(TestCase):
+    """Approval requests are dated when the document enters Final Review."""
+
+    def setUp(self):
+        self.client.force_login(
+            get_user_model().objects.create_user(
+                username="requested-date-user", password="pw", name="Requested User"
+            )
+        )
+        self.rfc = RfcToBeFactory(draft__name="draft-test-requested-date")
+        self.approvals_url = (
+            f"/api/rpc/documents/{self.rfc.draft.name}/final_approvals/"
+        )
+
+    def start_final_review(self):
+        return AssignmentFactory(
+            rfc_to_be=self.rfc, role=RpcRoleFactory(slug="final_review_editor")
+        )
+
+    def test_author_added_before_final_review_is_undated(self, _fetch):
+        author = RfcAuthorFactory(rfc_to_be=self.rfc)
+        ensure_final_approval_for_author(author)
+        approval = FinalApproval.objects.get(rfc_to_be=self.rfc)
+        self.assertIsNone(approval.requested)
+
+    def test_final_review_start_dates_pending_requests(self, _fetch):
+        undated = FinalApprovalFactory(rfc_to_be=self.rfc)
+        approved = FinalApprovalFactory(rfc_to_be=self.rfc, approved=timezone.now())
+        earlier = timezone.now() - timedelta(days=3)
+        dated = FinalApprovalFactory(rfc_to_be=self.rfc, requested=earlier)
+        self.start_final_review()
+        undated.refresh_from_db()
+        approved.refresh_from_db()
+        dated.refresh_from_db()
+        self.assertIsNotNone(undated.requested)
+        self.assertIsNone(approved.requested)
+        self.assertEqual(dated.requested, earlier)
+        self.assertTrue(undated.history.filter(requested__isnull=False).exists())
+
+    def test_another_final_review_editor_keeps_the_date(self, _fetch):
+        approval = FinalApprovalFactory(rfc_to_be=self.rfc)
+        self.start_final_review()
+        approval.refresh_from_db()
+        first = approval.requested
+        self.start_final_review()
+        approval.refresh_from_db()
+        self.assertEqual(approval.requested, first)
+
+    def test_author_added_during_final_review_is_dated(self, _fetch):
+        self.start_final_review()
+        author = RfcAuthorFactory(rfc_to_be=self.rfc)
+        ensure_final_approval_for_author(author)
+        approval = FinalApproval.objects.get(rfc_to_be=self.rfc)
+        self.assertIsNotNone(approval.requested)
+
+    def test_author_added_after_final_review_withdrawn_is_undated(self, _fetch):
+        assignment = self.start_final_review()
+        assignment.state = Assignment.State.WITHDRAWN
+        assignment.save()
+        author = RfcAuthorFactory(rfc_to_be=self.rfc)
+        ensure_final_approval_for_author(author)
+        approval = FinalApproval.objects.get(rfc_to_be=self.rfc)
+        self.assertIsNone(approval.requested)
+
+    def test_api_create_follows_final_review_start(self, _fetch):
+        for started in (False, True):
+            if started:
+                self.start_final_review()
+            person = DatatrackerPersonFactory()
+            resp = self.client.post(
+                self.approvals_url,
+                data=json.dumps({"approver_person_id": person.datatracker_id}),
+                content_type="application/json",
+            )
+            self.assertEqual(resp.status_code, 201, resp.content)
+            with self.subTest(started=started):
+                self.assertEqual(resp.json()["requested"] is not None, started)
+
+
+@patch("datatracker.models.DatatrackerPerson._fetch", return_value="Test Person")
 @patch("rpc.serializers.compute_deep_references_task")
 @patch("rpc.api.set_stream_manager_task")
 class ImportRequestsAuthorApprovalsTests(TestCase):
@@ -1850,4 +2350,60 @@ class EnqueueTests(TestCase):
         self.assertEqual(
             (assignment.role_id, assignment.person, assignment.state),
             ("enqueuer", person, Assignment.State.DONE),
+        )
+
+
+@patch("datatracker.models.DatatrackerPerson._fetch", return_value="Test Person")
+class WithdrawDocumentTests(TestCase):
+    """Withdrawing a document withdraws its active assignments."""
+
+    def setUp(self):
+        self.client.force_login(
+            get_user_model().objects.create_user(
+                username="withdraw-user", password="pw", name="Withdraw User"
+            )
+        )
+        self.rfc = RfcToBeFactory(
+            draft__name="draft-test-withdraw",
+            disposition=DispositionNameFactory(slug="in_progress"),
+        )
+        DispositionNameFactory(slug="withdrawn")
+        self.editor = AssignmentFactory(
+            rfc_to_be=self.rfc,
+            role=RpcRoleFactory(slug="first_editor"),
+            state=Assignment.State.IN_PROGRESS,
+        )
+
+    def withdraw(self):
+        with self.captureOnCommitCallbacks(execute=True):
+            resp = self.client.patch(
+                f"/api/rpc/documents/{self.rfc.draft.name}/",
+                data=json.dumps({"disposition_slug": "withdrawn"}),
+                content_type="application/json",
+            )
+        self.assertEqual(resp.status_code, 200, resp.content)
+
+    def test_active_assignment_is_withdrawn(self, _fetch):
+        self.withdraw()
+        self.editor.refresh_from_db()
+        self.assertEqual(self.editor.state, Assignment.State.WITHDRAWN)
+        self.assertFalse(self.rfc.assignment_set.active().exists())
+
+    def test_blocked_document_keeps_no_active_assignment(self, _fetch):
+        RpcRoleFactory(slug="blocked")
+        label = LabelFactory(slug="author-input-required")
+        with self.captureOnCommitCallbacks(execute=True):
+            self.rfc.labels.add(label)
+        self.assertTrue(self.rfc.assignment_set.filter(role__slug="blocked").active())
+
+        self.withdraw()
+        # A label change re-evaluates the block; it must not restore held work.
+        with self.captureOnCommitCallbacks(execute=True):
+            self.rfc.labels.remove(label)
+
+        self.assertFalse(self.rfc.assignment_set.active().exists())
+        self.assertTrue(
+            RfcToBeBlockingReason.objects.filter(
+                rfc_to_be=self.rfc, resolved__isnull=True
+            ).exists()
         )

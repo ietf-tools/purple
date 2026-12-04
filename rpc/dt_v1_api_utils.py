@@ -137,19 +137,6 @@ def datatracker_group_chair(group_acronym: str) -> "GroupChair | None":
     return GroupChair(datatracker_person_id=person_id_int, email=email, name=name)
 
 
-def datatracker_docevents(type: str, limit: int = 1000):
-    """Yield pages of docevent objects from datatracker v1 API."""
-    url = (
-        f"{settings.DATATRACKER_API_V1_BASE}/doc/docevent/"
-        f"?fmt=json&type={type}&limit={limit}"
-    )
-    while url:
-        api_response = datatracker_api_get(url)
-        yield api_response.get("objects", [])
-        next_url = api_response.get("meta", {}).get("next")
-        url = f"{settings.DATATRACKER_API_V1_BASE[:-7]}{next_url}" if next_url else None
-
-
 _IETF_MEETINGS_TTL = 600  # seconds; hold the meeting list at least 10 minutes
 _ietf_meetings_cache: dict = {"at": None, "data": None}
 

@@ -21,6 +21,8 @@ from datatracker.models import DatatrackerPerson, Document
 from datatracker.rpcapi import datatracker_api, with_rpcapi
 from datatracker.utils import build_datatracker_url
 from rpc.lifecycle.activities import pending_activities
+from rpc.lifecycle.blocked_assignments import withdraw_assignments_for_rfc
+from rpc.lifecycle.final_approvals import requested_date_for
 from rpc.lifecycle.metadata import MetadataComparator
 from rpc.lifecycle.repo import normalize_github_repo
 from rpc.stats.rollups import PUBLISHED_STATUS_ORDER, PUBLISHED_STREAMS
@@ -440,6 +442,13 @@ class QueueStatsSerializer(serializers.Serializer):
     periods = QueuePeriodStatSerializer(many=True)
 
 
+class LabelCountSerializer(serializers.Serializer):
+    """Number of docs carrying one label in a period."""
+
+    slug = serializers.CharField()
+    count = serializers.IntegerField()
+
+
 class QueueCountStatPeriodSerializer(serializers.Serializer):
     """Document/page counts for one period (bin)."""
 
@@ -461,6 +470,9 @@ class QueueCountStatPeriodSerializer(serializers.Serializer):
     avg_pct_blocked_all = serializers.FloatField()
     avg_weeks_to_final_review = serializers.FloatField(allow_null=True)
     avg_weeks_in_queue = serializers.FloatField(allow_null=True)
+    docs_in_queue_end = serializers.IntegerField()
+    docs_in_cluster = serializers.IntegerField()
+    label_counts = LabelCountSerializer(many=True)
     legacy_included = serializers.BooleanField()
 
 
@@ -666,7 +678,7 @@ class FinalApprovalSerializer(serializers.Serializer):
 
     id = serializers.IntegerField(read_only=True)
     rfc_to_be = MinimalRfcToBeSerializer(read_only=True)
-    requested = serializers.DateTimeField(read_only=True)
+    requested = serializers.DateTimeField(read_only=True, allow_null=True)
     approver = BaseDatatrackerPersonSerializer(read_only=True)
     approver_is_editor = serializers.SerializerMethodField()
     approved = serializers.DateTimeField(required=False, allow_null=True)
@@ -1146,7 +1158,15 @@ class RfcToBeSerializer(serializers.ModelSerializer):
         _resolve_person_field("stream_manager_id", "stream_manager")
         _resolve_person_field("shepherd_id", "shepherd")
         _resolve_person_field("iesg_contact_id", "iesg_contact")
-        return super().update(instance, validated_data)
+        was_withdrawn = instance.disposition_id == DispositionName.WITHDRAWN
+        with transaction.atomic():
+            instance = super().update(instance, validated_data)
+            if (
+                instance.disposition_id == DispositionName.WITHDRAWN
+                and not was_withdrawn
+            ):
+                withdraw_assignments_for_rfc(instance)
+        return instance
 
 
 def _person_label(pk) -> str:
@@ -2557,6 +2577,7 @@ class CreateFinalApprovalSerializer(FinalApprovalSerializer):
         return FinalApproval.objects.create(
             approver=approver_dt_person,
             overriding_approver=overriding_approver_dt_person,
+            requested=requested_date_for(validated_data["rfc_to_be"].pk),
             **validated_data,
         )
 

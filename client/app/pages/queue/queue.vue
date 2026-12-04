@@ -166,7 +166,12 @@ import type { SortingState } from '@tanstack/vue-table'
 import { groupBy } from 'es-toolkit/array'
 import { uniqBy } from 'es-toolkit/array'
 import type { Assignment, Cluster, IanaStatus, Label, QueueItem, RpcPerson } from '~/purple_client'
-import { calculatePeopleWorkload, calculateEnqueuedAtData, renderEnqueuedAt } from '~/utils/queue'
+import {
+  calculatePeopleWorkload,
+  calculateEnqueuedAtData,
+  currentAssignments,
+  renderEnqueuedAt
+} from '~/utils/queue'
 import { type QueueTabId, type AssignmentMessageProps } from '~/utils/queue'
 import { ANCHOR_STYLE } from '~/utils/html'
 import { overlayModalKey } from '~/providers/providerKeys'
@@ -408,21 +413,21 @@ const columns = [
               ? blockingReasonsList(blockingReasons, data.row.original.actionholderSet)
               : null,
             h('span', [
-              h(
-                BaseButton,
-                {
-                  btnType: 'outline',
-                  size: 'xs',
-                  onClick: () =>
-                    openAssignmentModal({
-                      type: 'change',
-                      assignments: assignmentsOfRole,
-                      role,
-                      rfcToBeId
-                    })
-                },
-                () => 'Change'
-              ),
+              role !== 'blocked' &&
+                h(
+                  BaseButton,
+                  {
+                    btnType: 'outline',
+                    size: 'xs',
+                    onClick: () =>
+                      openAssignmentModal({
+                        rfcToBeId,
+                        role,
+                        assignments: currentAssignments(assignments)
+                      })
+                  },
+                  () => 'Change'
+                ),
               ...redundantAssignmentsOfSamePersonToSameRole.map((redundantAssignment) => {
                 return h(
                   BaseButton,
@@ -479,7 +484,11 @@ const columns = [
                     btnType: 'outline',
                     size: 'xs',
                     onClick: () =>
-                      openAssignmentModal({ type: 'assign', role: rpcRole.slug, rfcToBeId })
+                      openAssignmentModal({
+                        rfcToBeId,
+                        role: rpcRole.slug,
+                        assignments: currentAssignments(data.row.original.assignmentSet)
+                      })
                   },
                   () => 'Assign'
                 )

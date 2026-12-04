@@ -70,12 +70,11 @@ paths:
           name: pending_final_review
           schema:
             type: boolean
-          description: "Filter by pending final review status. First filter by existing
-            final_review_editor assignment. Additional filters: True returns drafts
-            with at least one pending author approval (FinalApproval) or at least one
-            uncompleted action holder. False returns drafts where at least one author
-            approval exists, all author approvals are done, and no action holders are
-            uncompleted."
+          description: "Filter by final review status. False returns drafts whose final
+            review is done: published, or with a final_review_editor assignment that
+            is not withdrawn, at least one author approval, all approvals approved,
+            and no uncompleted action holder. True returns drafts with such an assignment
+            whose final review is not done."
       tags:
         - purple
       security:
@@ -1754,6 +1753,28 @@ paths:
               schema:
                 $ref: "#/components/schemas/DocumentComment"
           description: ""
+    delete:
+      operationId: documents_comments_destroy
+      description: ViewSet for comments on an RfcToBe or datatracker Document
+      parameters:
+        - in: path
+          name: draft_name
+          schema:
+            type: string
+          required: true
+        - in: path
+          name: id
+          schema:
+            type: integer
+          description: A unique integer value identifying this rpc document comment.
+          required: true
+      tags:
+        - purple
+      security:
+        - cookieAuth: []
+      responses:
+        "204":
+          description: No response body
   /api/rpc/documents/{draft_name}/editorial_note/:
     get:
       operationId: documents_editorial_note_retrieve
@@ -2849,12 +2870,11 @@ paths:
           name: pending_final_review
           schema:
             type: boolean
-          description: "Filter by pending final review status. First filter by existing
-            final_review_editor assignment. Additional filters: True returns drafts
-            with at least one pending author approval (FinalApproval) or at least one
-            uncompleted action holder. False returns drafts where at least one author
-            approval exists, all author approvals are done, and no action holders are
-            uncompleted."
+          description: "Filter by final review status. False returns drafts whose final
+            review is done: published, or with a final_review_editor assignment that
+            is not withdrawn, at least one author approval, all approvals approved,
+            and no uncompleted action holder. True returns drafts with such an assignment
+            whose final review is not done."
       tags:
         - purple
       security:
@@ -4421,6 +4441,7 @@ components:
           type: string
           format: date-time
           readOnly: true
+          nullable: true
         approver:
           allOf:
             - $ref: "#/components/schemas/BaseDatatrackerPerson"
@@ -4853,6 +4874,7 @@ components:
           type: string
           format: date-time
           readOnly: true
+          nullable: true
         approver:
           allOf:
             - $ref: "#/components/schemas/BaseDatatrackerPerson"
@@ -5031,6 +5053,17 @@ components:
       required:
         - slug
         - text
+    LabelCount:
+      type: object
+      description: Number of docs carrying one label in a period.
+      properties:
+        slug:
+          type: string
+        count:
+          type: integer
+      required:
+        - count
+        - slug
     LabelRequest:
       type: object
       properties:
@@ -6184,6 +6217,14 @@ components:
           type: number
           format: double
           nullable: true
+        docs_in_queue_end:
+          type: integer
+        docs_in_cluster:
+          type: integer
+        label_counts:
+          type: array
+          items:
+            $ref: "#/components/schemas/LabelCount"
         legacy_included:
           type: boolean
       required:
@@ -6195,8 +6236,11 @@ components:
         - docs_blocked_entire
         - docs_entered
         - docs_entered_missing_ref
+        - docs_in_cluster
+        - docs_in_queue_end
         - end
         - label
+        - label_counts
         - legacy_included
         - pages_at_start
         - pages_blocked_end
