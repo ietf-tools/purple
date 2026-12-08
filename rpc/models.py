@@ -1216,6 +1216,8 @@ class EditorialNote(models.Model):
         related_name="+",
     )
 
+    history = HistoricalRecords()
+
     def __str__(self):
         return f"EditorialNote for {self.rfc_to_be}"
 
