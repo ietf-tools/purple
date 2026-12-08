@@ -407,7 +407,7 @@ const assignmentColumns = [
       const a = row.original
       const name = a.rfcToBe?.draft?.name ?? ''
       const linkNode = h(Anchor, { href: `/docs/${name}`, class: ANCHOR_STYLE }, () => name)
-      const blockingReasons = a.role === 'blocked' ? (a.rfcToBe?.blockingReasons ?? []) : []
+      const blockingReasons = a.rfcToBe?.isBlocked ? (a.rfcToBe.blockingReasons ?? []) : []
       return h('div', [
         linkNode,
         blockingReasons.length
@@ -455,7 +455,7 @@ const assignmentColumns = [
       const a = row.original
       const displayRole = assignmentDisplayRole(a)
       const label = roleName(displayRole)
-      const isBlocked = a.role === 'blocked'
+      const isBlocked = a.rfcToBe?.isBlocked ?? false
       return h(
         'span',
         { class: isBlocked ? 'text-red-600 dark:text-red-400' : '' },

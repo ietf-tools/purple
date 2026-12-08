@@ -17,6 +17,7 @@ from ..models import (
 from . import timeline
 from .test_helpers import (
     apply_label_over,
+    block_over,
     dt,
     make_assignment,
 )
@@ -66,14 +67,25 @@ class AssignmentTimelineTests(TestCase):
             "first_editor",
             [(dt(2026, 6, 1), "assigned"), (dt(2026, 6, 11), "done")],
         )
-        make_assignment(
-            rfc,
-            "blocked",
-            [(dt(2026, 6, 15), "in_progress"), (dt(2026, 6, 18), "done")],
-        )
+        block_over(rfc, dt(2026, 6, 15), dt(2026, 6, 18))
         blocked, working = document_intervals(rfc, self.now)
         assert working == [(dt(2026, 6, 1), dt(2026, 6, 11))]
         assert blocked == [(dt(2026, 6, 15), dt(2026, 6, 18))]
+
+    def test_document_intervals_blocked_takes_precedence(self):
+        rfc = RfcToBeFactory()
+        make_assignment(
+            rfc,
+            "first_editor",
+            [(dt(2026, 6, 1), "in_progress"), (dt(2026, 6, 21), "done")],
+        )
+        block_over(rfc, dt(2026, 6, 11), dt(2026, 6, 16))
+        blocked, working = document_intervals(rfc, self.now)
+        assert blocked == [(dt(2026, 6, 11), dt(2026, 6, 16))]
+        assert working == [
+            (dt(2026, 6, 1), dt(2026, 6, 11)),
+            (dt(2026, 6, 16), dt(2026, 6, 21)),
+        ]
 
     def test_assignment_before_transition_is_clipped(self):
         rfc = RfcToBeFactory()

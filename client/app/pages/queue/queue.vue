@@ -371,9 +371,6 @@ const columns = [
           }
         )
 
-        const blockingReasons = data.row.original.blockingReasons ?? []
-        const showReasons = role === 'blocked' && blockingReasons.length > 0
-
         listItems.push(
           h('li', { class: 'flex items-baseline gap-2' }, [
             h(
@@ -395,9 +392,6 @@ const columns = [
               })
             ),
             h(BaseBadge, { label: roleName(role) }),
-            showReasons
-              ? blockingReasonsList(blockingReasons, data.row.original.actionholderSet)
-              : null,
             h('span', [
               role !== 'blocked' &&
                 h(
@@ -431,6 +425,16 @@ const columns = [
         )
       }
 
+      const blockingReasons = data.row.original.blockingReasons ?? []
+      if (data.row.original.isBlocked && blockingReasons.length > 0) {
+        listItems.push(
+          h('li', { class: 'flex items-baseline gap-2' }, [
+            h(BaseBadge, { label: 'blocked', color: 'red' }),
+            blockingReasonsList(blockingReasons, data.row.original.actionholderSet)
+          ])
+        )
+      }
+
       return h('ul', { class: 'flex flex-col gap-x-1 gap-y-3' }, listItems)
     },
     enableSorting: false
@@ -450,35 +454,29 @@ const columns = [
         )
       }
 
-      const isBlocked =
-        data.row.original.assignmentSet?.some(
-          (a) => a.role === 'blocked' && a.state === 'in_progress'
-        ) ?? false
-
       return h(
         'ul',
         { class: 'flex flex-col gap-3' },
         value.map((rpcRole) =>
           h('li', { class: 'flex flex-row gap-2' }, [
             h('div', h(BaseBadge, { label: rpcRole.name })),
-            !isBlocked &&
+            h(
+              'div',
               h(
-                'div',
-                h(
-                  BaseButton,
-                  {
-                    btnType: 'outline',
-                    size: 'xs',
-                    onClick: () =>
-                      openAssignmentModal({
-                        rfcToBeId,
-                        role: rpcRole.slug,
-                        assignments: currentAssignments(data.row.original.assignmentSet)
-                      })
-                  },
-                  () => 'Assign'
-                )
+                BaseButton,
+                {
+                  btnType: 'outline',
+                  size: 'xs',
+                  onClick: () =>
+                    openAssignmentModal({
+                      rfcToBeId,
+                      role: rpcRole.slug,
+                      assignments: currentAssignments(data.row.original.assignmentSet)
+                    })
+                },
+                () => 'Assign'
               )
+            )
           ])
         )
       )
@@ -633,13 +631,9 @@ const table = useVueTable({
 
     const isBlockedFilterFn = () => {
       if (isBlockedTristate.value === true) {
-        return Boolean(
-          d.assignmentSet ? d.assignmentSet.filter((a) => a.role === 'blocked').length > 0 : false
-        )
+        return Boolean(d.isBlocked)
       } else if (isBlockedTristate.value === false) {
-        return Boolean(
-          d.assignmentSet ? d.assignmentSet.filter((a) => a.role === 'blocked').length === 0 : true
-        )
+        return !d.isBlocked
       } else if (isBlockedTristate.value == TRISTATE_MIXED) {
         return true
       }

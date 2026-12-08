@@ -30,7 +30,6 @@ from rpc.stats.timeline import KIND_CHOICES
 
 from .dt_v1_api_utils import datatracker_group_name
 from .models import (
-    ASSIGNMENT_INACTIVE_STATES,
     ActionHolder,
     AdditionalEmail,
     ApprovalLogMessage,
@@ -783,6 +782,7 @@ class QueueItemSerializer(serializers.ModelSerializer):
     )
     iana_status = IanaStatusSerializer(read_only=True)
     blocking_reasons = RfcToBeBlockingReasonSerializer(many=True, read_only=True)
+    is_blocked = serializers.SerializerMethodField()
 
     class Meta:
         model = RfcToBe
@@ -806,7 +806,11 @@ class QueueItemSerializer(serializers.ModelSerializer):
             "final_approval",
             "iana_status",
             "blocking_reasons",
+            "is_blocked",
         ]
+
+    def get_is_blocked(self, obj: RfcToBe) -> bool:
+        return _rfctobe_is_blocked(obj)
 
     @extend_schema_field(RpcRoleSerializer(many=True))
     def get_pending_activities(self, obj):
@@ -1002,6 +1006,7 @@ class RfcToBeSerializer(serializers.ModelSerializer):
         source="additionalemail_set", many=True, read_only=True
     )
     blocking_reasons = RfcToBeBlockingReasonSerializer(many=True, read_only=True)
+    is_blocked = serializers.SerializerMethodField()
     disposition = NameSerializer(read_only=True)
     stream = NameSerializer(read_only=True, help_text="Current stream")
     std_level = NameSerializer(read_only=True, help_text="Current StdLevel")
@@ -1078,6 +1083,9 @@ class RfcToBeSerializer(serializers.ModelSerializer):
             holders = obj.actionholder_set.active()
         return ActionHolderSerializer(holders, many=True, context=self.context).data
 
+    def get_is_blocked(self, obj: RfcToBe) -> bool:
+        return _rfctobe_is_blocked(obj)
+
     class Meta:
         model = RfcToBe
         fields = [
@@ -1122,6 +1130,7 @@ class RfcToBeSerializer(serializers.ModelSerializer):
             "additional_emails",
             "repository",
             "blocking_reasons",
+            "is_blocked",
             "stream_manager",
             "stream_manager_id",
             "is_april_first_rfc",
@@ -1566,14 +1575,13 @@ class CompletedAssignmentSerializer(serializers.ModelSerializer):
 
 
 def _rfctobe_is_blocked(rfctobe: RfcToBe | None) -> bool:
-    """Return True if the given RfcToBe has an active 'blocked' role assignment."""
+    """Return True if the given RfcToBe has an unresolved blocking reason."""
     if not rfctobe:
         return False
-    return (
-        rfctobe.assignment_set.exclude(state__in=ASSIGNMENT_INACTIVE_STATES)
-        .filter(role__slug="blocked")
-        .exists()
-    )
+    open_reasons = getattr(rfctobe, "blocking_reasons", None)
+    if open_reasons is not None:
+        return len(open_reasons) > 0
+    return rfctobe.rfctobeblockingreason_set.filter(resolved__isnull=True).exists()
 
 
 class RpcRelatedDocumentSerializer(serializers.ModelSerializer):
