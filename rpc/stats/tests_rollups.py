@@ -241,6 +241,23 @@ class QueueRollupTests(TestCase):
         assert by_role["Waiting for Action Holder"]["seconds"] == 15 * 24 * 3600
         assert june["total_blocked_seconds"] == 25 * 24 * 3600
 
+    def test_blocked_time_is_not_working_time(self):
+        # Work on a blocked document counts as blocked only.
+        rfc = RfcToBeFactory()
+        backdate_creation(rfc, dt(2026, 1, 1))
+        make_assignment(
+            rfc,
+            "first_editor",
+            [(dt(2026, 6, 1), "in_progress"), (dt(2026, 6, 21), "done")],
+        )
+        block_over(rfc, dt(2026, 6, 11), dt(2026, 6, 16))
+        june = queue_rollup("month", 2, self.now)[0]
+        by_role = {r["role"]: r for r in june["by_role"]}
+        assert by_role["first_editor"]["seconds"] == 15 * 24 * 3600
+        assert by_role["Manual Hold"]["seconds"] == 5 * 24 * 3600
+        assert june["total_working_seconds"] == 15 * 24 * 3600
+        assert june["total_blocked_seconds"] == 5 * 24 * 3600
+
     def test_blocked_assignment_is_not_counted(self):
         # A blocked assignment without a reason row adds no blocked time.
         rfc = RfcToBeFactory()

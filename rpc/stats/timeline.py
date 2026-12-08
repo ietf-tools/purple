@@ -342,8 +342,8 @@ def document_intervals(
     pre-transition intervals come from labels (clipped to before it).
     Blocked-equivalent legacy states fold into blocked; other legacy states fold
     into working. Time with an ``awaiting ref:`` label (applied only during final
-    review) counts as blocked, so it is folded into blocked and carved out of
-    working.
+    review) counts as blocked. Blocked time takes precedence, so it is carved out
+    of working.
 
     ``include_legacy=False`` skips the pre-transition label reconstruction (an
     expensive per-doc history walk); pass it for docs known to have no legacy
@@ -373,7 +373,7 @@ def document_intervals(
     awaiting = _awaiting_ref_intervals(rfc, now)
     if awaiting:
         blocked = merge_intervals([*blocked, *awaiting], now)
-        working = subtract_intervals(working, awaiting)
+    working = subtract_intervals(working, blocked)
     return blocked, working
 
 

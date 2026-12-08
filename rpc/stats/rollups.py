@@ -258,11 +258,11 @@ def queue_rollup(
         """Per-doc ``{category: (is_blocked, merged_intervals)}`` from bulk data.
 
         ``category`` is an assignment role slug (post-transition) or a legacy
-        state label's display text (pre-transition). ``awaiting ref:`` time is carved
-        out of ``final_review_editor`` into a blocked ``awaiting_ref`` category, and
-        post-transition blocked time is one blocked category per blocking reason
-        (mirroring the doc timeline). All sourced from the bulk lookups above
-        rather than per-doc queries.
+        state label's display text (pre-transition). ``awaiting ref:`` time is a
+        blocked ``awaiting_ref`` category, and post-transition blocked time is one
+        blocked category per blocking reason (mirroring the doc timeline). Blocked
+        time takes precedence, so it is carved out of every working category. All
+        sourced from the bulk lookups above rather than per-doc queries.
         """
         raw: dict[str, tuple[bool, list]] = {}
         for role_id, is_blocked, runs in seg_by_doc.get(doc_id, []):
@@ -292,16 +292,17 @@ def queue_rollup(
             ]
             awaiting = merge_intervals(awaiting_raw, now) if awaiting_raw else []
             if awaiting:
-                fre = result.get("final_review_editor")
-                if fre is not None:
-                    result["final_review_editor"] = (
-                        fre[0],
-                        subtract_intervals(fre[1], awaiting),
-                    )
                 result["awaiting_ref"] = (True, awaiting)
         for name, intervals in reason_by_doc.get(doc_id, {}).items():
             result[name] = (True, intervals)
-        return result
+        blocked = _blocked_union(result)
+        return {
+            category: (
+                is_blocked,
+                intervals if is_blocked else subtract_intervals(intervals, blocked),
+            )
+            for category, (is_blocked, intervals) in result.items()
+        }
 
     def _blocked_union(categories: dict[str, tuple[bool, list]]) -> list:
         """All blocked categories merged, so overlapping reasons count once."""
