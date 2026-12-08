@@ -283,11 +283,6 @@ class RfcToBe(models.Model):
         NO_ACTIONS = "no_actions", "This document has no IANA actions"
         NOT_COMPLETED = "not_completed", "IANA has not completed actions in draft"
         COMPLETED = "completed", "IANA has completed actions in draft"
-        CHANGES_REQUIRED = (
-            "changes_required",
-            "Changes to registries are required due to RFC edits",
-        )
-        RECONCILED = "reconciled", "IANA has reconciled changes between draft and RFC"
 
     disposition = models.ForeignKey("DispositionName", on_delete=models.PROTECT)
     is_april_first_rfc = models.BooleanField(default=False)
@@ -1240,6 +1235,8 @@ class ClusterNote(models.Model):
         on_delete=models.PROTECT,
         related_name="+",
     )
+
+    history = HistoricalRecords()
 
     def __str__(self):
         return f"ClusterNote for {self.cluster}"
