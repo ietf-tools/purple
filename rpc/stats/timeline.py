@@ -3,8 +3,9 @@
 
 All data is derived from django-simple-history records; nothing new is
 persisted. Two eras are stitched together at ``TRANSITION_DATE``: on/after it,
-"blocked" is an :class:`~rpc.models.Assignment` with ``role="blocked"`` and
-"working" is any other active assignment; before it, old-system states were
+"blocked" is the time covered by :class:`~rpc.models.RfcToBeBlockingReason` rows
+and "working" is any active assignment other than ``role="blocked"``; before it,
+old-system states were
 captured as ``RfcToBe`` labels and are reconstructed via
 :meth:`~rpc.models.RfcToBe.time_intervals_with_label`. Intervals straddling the
 boundary are clipped at it so the two eras never double-count. Queue-wide
@@ -336,11 +337,12 @@ def document_intervals(
 ]:
     """Merged (blocked, working) intervals for a doc across both eras.
 
-    Post-transition intervals come from assignments (clipped to on/after the
-    transition); pre-transition intervals come from labels (clipped to before
-    it). Blocked-equivalent legacy states fold into blocked; other legacy states
-    fold into working. Time with an ``awaiting ref:`` label (applied only during
-    final review) counts as blocked, so it is folded into blocked and carved out
+    Post-transition working intervals come from assignments and blocked
+    intervals from blocking reasons (both clipped to on/after the transition);
+    pre-transition intervals come from labels (clipped to before it).
+    Blocked-equivalent legacy states fold into blocked; other legacy states fold
+    into working. Time with an ``awaiting ref:`` label (applied only during final
+    review) counts as blocked. Blocked time takes precedence, so it is carved out
     of working.
 
     ``include_legacy=False`` skips the pre-transition label reconstruction (an
@@ -351,8 +353,15 @@ def document_intervals(
     working_raw: list[tuple[datetime.datetime, datetime.datetime | None]] = []
 
     for _assignment, is_blocked, runs in _assignment_segments(rfc):
-        target = blocked_raw if is_blocked else working_raw
-        target.extend((start, end) for start, end, _state in runs)
+        if not is_blocked:
+            working_raw.extend((start, end) for start, end, _state in runs)
+
+    for since, resolved in RfcToBeBlockingReason.objects.filter(
+        rfc_to_be=rfc
+    ).values_list("since_when", "resolved"):
+        clipped = clip(since, resolved, lo=TRANSITION_DATE)
+        if clipped is not None:
+            blocked_raw.append(clipped)
 
     if include_legacy:
         for band in legacy_bands(rfc):
@@ -364,7 +373,7 @@ def document_intervals(
     awaiting = _awaiting_ref_intervals(rfc, now)
     if awaiting:
         blocked = merge_intervals([*blocked, *awaiting], now)
-        working = subtract_intervals(working, awaiting)
+    working = subtract_intervals(working, blocked)
     return blocked, working
 
 

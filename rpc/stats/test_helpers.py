@@ -4,7 +4,12 @@
 import datetime
 
 from ..factories import AssignmentFactory, RfcToBeFactory, RpcRoleFactory
-from ..models import DocRelationshipName, RpcRelatedDocument
+from ..models import (
+    BlockingReason,
+    DocRelationshipName,
+    RfcToBeBlockingReason,
+    RpcRelatedDocument,
+)
 
 UTC = datetime.UTC
 DAY = datetime.timedelta(days=1)
@@ -34,6 +39,14 @@ def make_assignment(rfc, role_slug, transitions, person=None):
         record.history_date = when
         record.save()
     return assignment
+
+
+def block_over(rfc, start, end, slug="manual_hold", name="Manual Hold"):
+    """Block ``rfc`` over ``[start, end)`` with a blocking-reason row."""
+    reason, _ = BlockingReason.objects.get_or_create(slug=slug, defaults={"name": name})
+    return RfcToBeBlockingReason.objects.create(
+        rfc_to_be=rfc, reason=reason, since_when=start, resolved=end
+    )
 
 
 def backdate_creation(rfc, when):
