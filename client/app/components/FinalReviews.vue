@@ -14,7 +14,8 @@
     :error="error"
     :status="status"
     :people="people"
-    :heading-level="2" />
+    :heading-level="2"
+    :on-assignment-change="refresh" />
 </template>
 
 <script setup lang="ts">
@@ -56,10 +57,14 @@ const ASSIGNMENT_SET_ROLE_PUBLISHER = 'publisher'
 
 const queueItemsFilterPublisher = computed((): QueueItem[] => {
   return (
-    queueListWithFilters.value?.filter((queueItem) =>
-      queueItem.assignmentSet?.some(
-        (assignmentSetItem) => assignmentSetItem.role === ASSIGNMENT_SET_ROLE_PUBLISHER
-      )
+    queueListWithFilters.value?.filter(
+      (queueItem) =>
+        queueItem.assignmentSet?.some(
+          (assignmentSetItem) => assignmentSetItem.role === ASSIGNMENT_SET_ROLE_PUBLISHER
+        ) ||
+        queueItem.pendingActivities?.some(
+          (pendingActivity) => pendingActivity.slug === ASSIGNMENT_SET_ROLE_PUBLISHER
+        )
     ) ?? []
   )
 })
