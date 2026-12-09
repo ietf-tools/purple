@@ -87,11 +87,7 @@
               <BaseBadge :label="activity.name" />
             </span>
             <span
-              v-if="
-                queueItemByDraftName[clusterDocument.name]?.assignmentSet?.some(
-                  (a) => a.role === 'blocked'
-                )
-              "
+              v-if="queueItemByDraftName[clusterDocument.name]?.isBlocked"
               class="text-xs text-gray-500 dark:text-gray-400">
               {{
                 queueItemByDraftName[clusterDocument.name]?.blockingReasons
