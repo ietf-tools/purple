@@ -37,6 +37,7 @@ from rpc.models import (
 )
 
 from .api import (
+    _normalize_abstract,
     _rfc_list,
     apply_submission_cluster_membership,
     resolve_rfctobe,
@@ -2304,6 +2305,30 @@ class IntakeMailTemplateTests(TestCase):
         self.assertNotIn("reported errata", body)
         # The item before them is followed by the usual two blank lines.
         self.assertIn("related to these comments.\n\n\nx)  Would you like", body)
+
+
+class NormalizeAbstractTests(SimpleTestCase):
+    def test_draft_wrapping_is_removed(self):
+        abstract = (
+            "This document describes a modification\r\n"
+            "to the procedure.  The\r\n"
+            "dissemination is changed.  \r\n"
+            "\r\n"
+            "This document updates RFC 8955."
+        )
+        self.assertEqual(
+            _normalize_abstract(abstract),
+            "This document describes a modification to the procedure. The "
+            "dissemination is changed.\n\nThis document updates RFC 8955.",
+        )
+
+    def test_blank_lines_between_paragraphs_collapse(self):
+        self.assertEqual(
+            _normalize_abstract(" First.\n \n\n Second. \n"), "First.\n\nSecond."
+        )
+
+    def test_empty(self):
+        self.assertEqual(_normalize_abstract(""), "")
 
 
 class RfcListTests(SimpleTestCase):
