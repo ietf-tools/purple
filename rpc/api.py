@@ -63,7 +63,7 @@ from .lifecycle.final_approvals import (
     drop_pending_final_approvals_for_author,
     ensure_final_approval_for_author,
 )
-from .lifecycle.metadata import Metadata, MetadataComparator
+from .lifecycle.metadata import Metadata, MetadataComparator, normalize_abstract
 from .lifecycle.publication import (
     begin_publication_attempt,
     can_publish,
@@ -1414,18 +1414,6 @@ def _collect_document_person_ids(items) -> list[int]:
     return list(ids)
 
 
-def _normalize_abstract(abstract: str) -> str:
-    """Collapse whitespace within each paragraph of an abstract.
-
-    Paragraphs stay separated by a blank line; line wrapping, line endings and
-    repeated spaces from the draft text are dropped.
-    """
-    paragraphs = re.split(r"\n\s*\n", abstract.replace("\r\n", "\n"))
-    return "\n\n".join(
-        " ".join(paragraph.split()) for paragraph in paragraphs if paragraph.strip()
-    )
-
-
 def _rfc_numbers_for_relationship(rfctobe: RfcToBe, relationship_id: str) -> list[int]:
     """Collect RFC numbers for all targets of a given relationship from rfctobe."""
     return list(
@@ -1729,7 +1717,7 @@ class RfcToBeViewSet(viewsets.ModelViewSet):
                 for author in rfctobe.authors.all()
             ],
             stream=rfctobe.stream.slug,
-            abstract=_normalize_abstract(rfctobe.abstract),
+            abstract=normalize_abstract(rfctobe.abstract),
             pages=rfctobe.pages,
             std_level=rfctobe.std_level.slug,
             subseries=[

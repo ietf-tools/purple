@@ -37,7 +37,6 @@ from rpc.models import (
 )
 
 from .api import (
-    _normalize_abstract,
     _rfc_list,
     apply_submission_cluster_membership,
     resolve_rfctobe,
@@ -69,6 +68,7 @@ from .lifecycle.final_approvals import (
     drop_pending_final_approvals_for_author,
     ensure_final_approval_for_author,
 )
+from .lifecycle.metadata import normalize_abstract
 from .utils import next_rfc_number
 
 # Minimal data that rpcapi_client.FullDraft.from_json() accepts
@@ -2317,18 +2317,18 @@ class NormalizeAbstractTests(SimpleTestCase):
             "This document updates RFC 8955."
         )
         self.assertEqual(
-            _normalize_abstract(abstract),
+            normalize_abstract(abstract),
             "This document describes a modification to the procedure. The "
             "dissemination is changed.\n\nThis document updates RFC 8955.",
         )
 
     def test_blank_lines_between_paragraphs_collapse(self):
         self.assertEqual(
-            _normalize_abstract(" First.\n \n\n Second. \n"), "First.\n\nSecond."
+            normalize_abstract(" First.\n \n\n Second. \n"), "First.\n\nSecond."
         )
 
     def test_empty(self):
-        self.assertEqual(_normalize_abstract(""), "")
+        self.assertEqual(normalize_abstract(""), "")
 
 
 class RfcListTests(SimpleTestCase):
