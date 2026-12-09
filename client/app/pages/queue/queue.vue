@@ -311,6 +311,7 @@ const columns = [
         h('div', { class: 'text-xs' }, '(Weeks since)')
       ]),
     cell: (data) => {
+      if (!data.row.original.hasNormrefs) return '-'
       const value = data.getValue()
       if (!value) return ''
       return renderEnqueuedAt(calculateEnqueuedAtData(value))

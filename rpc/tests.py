@@ -943,10 +943,14 @@ class RefsReceivedAtTests(TestCase):
     def _refs_received_at(self, rfc):
         return RfcToBe.objects.with_refs_received_at().get(pk=rfc.pk).refs_received_at
 
-    def test_without_references_is_own_enqueue_date(self):
+    def _has_normrefs(self, rfc):
+        return RfcToBe.objects.with_refs_received_at().get(pk=rfc.pk).has_normrefs
+
+    def test_without_references_has_no_date(self):
         source = self._enqueued(10)
 
-        self.assertEqual(self._refs_received_at(source), self.base + timedelta(days=10))
+        self.assertIsNone(self._refs_received_at(source))
+        self.assertFalse(self._has_normrefs(source))
 
     def test_reference_enqueued_later_sets_the_date(self):
         source = self._enqueued(10)
@@ -987,6 +991,7 @@ class RefsReceivedAtTests(TestCase):
         )
 
         self.assertIsNone(self._refs_received_at(source))
+        self.assertTrue(self._has_normrefs(source))
 
 
 class ReferenceLoopPublishTests(TestCase):

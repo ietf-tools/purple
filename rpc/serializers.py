@@ -782,7 +782,12 @@ class QueueItemSerializer(serializers.ModelSerializer):
         read_only=True,
         allow_null=True,
         help_text="When the last directly referenced document entered the queue; "
-        "null while a direct reference is not received",
+        "null while a direct reference is not received or without normative "
+        "references",
+    )
+    has_normrefs = serializers.BooleanField(
+        read_only=True,
+        help_text="Whether the document has normative references",
     )
     final_approval = FinalApprovalSerializer(
         source="finalapproval_set", many=True, read_only=True
@@ -810,6 +815,7 @@ class QueueItemSerializer(serializers.ModelSerializer):
             "enqueued_at",
             "final_review_started_at",
             "refs_received_at",
+            "has_normrefs",
             "final_approval",
             "iana_status",
             "blocking_reasons",
