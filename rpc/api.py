@@ -79,6 +79,7 @@ from .models import (
     Capability,
     Cluster,
     ClusterMember,
+    ClusterNote,
     DispositionName,
     DocRelationshipName,
     EditorialNote,
@@ -117,6 +118,7 @@ from .serializers import (
     CapabilitySerializer,
     ClusterAddRemoveDocumentSerializer,
     ClusterMemberHistorySerializer,
+    ClusterNoteSerializer,
     ClusterReorderDocumentsSerializer,
     ClusterSerializer,
     CompletedAssignmentSerializer,
@@ -2802,6 +2804,44 @@ class EditorialNoteView(views.APIView):
         if note is None:
             note = EditorialNote(rfc_to_be=rfc_to_be)
         serializer = EditorialNoteSerializer(note, data=request.data)
+        serializer.is_valid(raise_exception=True)
+        serializer.save(
+            updated_by=request.user.datatracker_person(), updated_at=timezone.now()
+        )
+        return Response(serializer.data)
+
+
+class ClusterNoteView(views.APIView):
+    """Read or replace the note for a Cluster.
+
+    A cluster has at most one note. GET returns an empty, unsaved note until one
+    has been saved. PUT creates the note or replaces it.
+    """
+
+    @extend_schema(
+        operation_id="clusters_note_retrieve",
+        responses=ClusterNoteSerializer,
+        parameters=[OpenApiParameter("number", OpenApiTypes.INT, "path")],
+    )
+    def get(self, request, number: int):
+        cluster = get_object_or_404(Cluster, number=number)
+        note = ClusterNote.objects.filter(cluster=cluster).first()
+        if note is None:
+            note = ClusterNote(cluster=cluster)
+        return Response(ClusterNoteSerializer(note).data)
+
+    @extend_schema(
+        operation_id="clusters_note_update",
+        request=ClusterNoteSerializer,
+        responses=ClusterNoteSerializer,
+        parameters=[OpenApiParameter("number", OpenApiTypes.INT, "path")],
+    )
+    def put(self, request, number: int):
+        cluster = get_object_or_404(Cluster, number=number)
+        note = ClusterNote.objects.filter(cluster=cluster).first()
+        if note is None:
+            note = ClusterNote(cluster=cluster)
+        serializer = ClusterNoteSerializer(note, data=request.data)
         serializer.is_valid(raise_exception=True)
         serializer.save(
             updated_by=request.user.datatracker_person(), updated_at=timezone.now()

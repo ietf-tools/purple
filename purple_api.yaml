@@ -450,6 +450,61 @@ paths:
               schema:
                 $ref: "#/components/schemas/PaginatedClusterMemberHistoryList"
           description: ""
+  /api/rpc/clusters/{number}/note/:
+    get:
+      operationId: clusters_note_retrieve
+      description: |-
+        Read or replace the note for a Cluster.
+
+        A cluster has at most one note. GET returns an empty, unsaved note until one
+        has been saved. PUT creates the note or replaces it.
+      parameters:
+        - in: path
+          name: number
+          schema:
+            type: integer
+          required: true
+      tags:
+        - purple
+      security:
+        - cookieAuth: []
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ClusterNote"
+          description: ""
+    put:
+      operationId: clusters_note_update
+      description: |-
+        Read or replace the note for a Cluster.
+
+        A cluster has at most one note. GET returns an empty, unsaved note until one
+        has been saved. PUT creates the note or replaces it.
+      parameters:
+        - in: path
+          name: number
+          schema:
+            type: integer
+          required: true
+      tags:
+        - purple
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ClusterNoteRequest"
+        required: true
+      security:
+        - cookieAuth: []
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ClusterNote"
+          description: ""
   /api/rpc/clusters/{number}/order/:
     post:
       operationId: clusters_reorder_documents
@@ -4237,6 +4292,37 @@ components:
       required:
         - name
         - order
+    ClusterNote:
+      type: object
+      description: |-
+        Serialize the note for a Cluster.
+
+        Also used for a note that has never been saved, so updated_at can be null.
+      properties:
+        text:
+          type: string
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+        updated_by:
+          allOf:
+            - $ref: "#/components/schemas/BaseDatatrackerPerson"
+          readOnly: true
+      required:
+        - text
+    ClusterNoteRequest:
+      type: object
+      description: |-
+        Serialize the note for a Cluster.
+
+        Also used for a note that has never been saved, so updated_at can be null.
+      properties:
+        text:
+          type: string
+      required:
+        - text
     ClusterReorderDocumentsRequest:
       type: object
       description: Serializer for reordering documents in a cluster
@@ -4604,8 +4690,6 @@ components:
             * `no_actions` - This document has no IANA actions
             * `not_completed` - IANA has not completed actions in draft
             * `completed` - IANA has completed actions in draft
-            * `changes_required` - Changes to registries are required due to RFC edits
-            * `reconciled` - IANA has reconciled changes between draft and RFC
         consensus:
           type: boolean
           nullable: true
@@ -5002,15 +5086,11 @@ components:
         - no_actions
         - not_completed
         - completed
-        - changes_required
-        - reconciled
       type: string
       description: |-
         * `no_actions` - This document has no IANA actions
         * `not_completed` - IANA has not completed actions in draft
         * `completed` - IANA has completed actions in draft
-        * `changes_required` - Changes to registries are required due to RFC edits
-        * `reconciled` - IANA has reconciled changes between draft and RFC
     KindEnum:
       enum:
         - blocked
@@ -5754,8 +5834,6 @@ components:
             * `no_actions` - This document has no IANA actions
             * `not_completed` - IANA has not completed actions in draft
             * `completed` - IANA has completed actions in draft
-            * `changes_required` - Changes to registries are required due to RFC edits
-            * `reconciled` - IANA has reconciled changes between draft and RFC
         repository:
           type: string
           description: Repository name (e.g., ietf-tools/purple)
@@ -6817,8 +6895,6 @@ components:
             * `no_actions` - This document has no IANA actions
             * `not_completed` - IANA has not completed actions in draft
             * `completed` - IANA has completed actions in draft
-            * `changes_required` - Changes to registries are required due to RFC edits
-            * `reconciled` - IANA has reconciled changes between draft and RFC
         repository:
           type: string
           description: Repository name (e.g., ietf-tools/purple)

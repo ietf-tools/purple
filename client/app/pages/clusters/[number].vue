@@ -27,6 +27,8 @@
       :on-success="refresh"
       :rfcs-to-be="rfcsToBe" />
 
+    <ClusterNote v-if="clusterNumber" :cluster-number="clusterNumber" class="mt-8 max-w-[800px]" />
+
     <ClusterMembershipHistory
       v-if="clusterNumber"
       :cluster-number="clusterNumber"

@@ -329,11 +329,6 @@ class RfcToBe(models.Model):
         NO_ACTIONS = "no_actions", "This document has no IANA actions"
         NOT_COMPLETED = "not_completed", "IANA has not completed actions in draft"
         COMPLETED = "completed", "IANA has completed actions in draft"
-        CHANGES_REQUIRED = (
-            "changes_required",
-            "Changes to registries are required due to RFC edits",
-        )
-        RECONCILED = "reconciled", "IANA has reconciled changes between draft and RFC"
 
     disposition = models.ForeignKey("DispositionName", on_delete=models.PROTECT)
     is_april_first_rfc = models.BooleanField(default=False)
@@ -1267,8 +1262,32 @@ class EditorialNote(models.Model):
         related_name="+",
     )
 
+    history = HistoricalRecords()
+
     def __str__(self):
         return f"EditorialNote for {self.rfc_to_be}"
+
+
+class ClusterNote(models.Model):
+    """Shared free-text note the RPC keeps for a Cluster."""
+
+    cluster = models.OneToOneField(
+        Cluster, on_delete=models.CASCADE, related_name="note"
+    )
+    text = models.TextField(blank=True, default="")
+    updated_at = models.DateTimeField(null=True, blank=True)
+    updated_by = models.ForeignKey(
+        "datatracker.DatatrackerPerson",
+        null=True,
+        blank=True,
+        on_delete=models.PROTECT,
+        related_name="+",
+    )
+
+    history = HistoricalRecords()
+
+    def __str__(self):
+        return f"ClusterNote for {self.cluster}"
 
 
 class RpcDocumentComment(RulesModel):
