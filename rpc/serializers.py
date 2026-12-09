@@ -2905,6 +2905,7 @@ class PublicQueueItemSerializer(QueueItemSerializer):
             "final_approval",
             "iana_status",
             "blocking_reasons",
+            "is_blocked",
             "authors",
             "approval_log_message",
             "stream",
