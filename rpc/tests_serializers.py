@@ -1,9 +1,15 @@
 # Copyright The IETF Trust 2026, All Rights Reserved
 from django.test import TestCase
+from django.utils import timezone
 
 from .factories import RfcToBeFactory
-from .models import Label
-from .serializers import MetadataComparisonTableSerializer, _rfctobe_describe_delta
+from .models import BlockingReason, Label, RfcToBe, RfcToBeBlockingReason
+from .serializers import (
+    MetadataComparisonTableSerializer,
+    QueueItemSerializer,
+    RfcToBeSerializer,
+    _rfctobe_describe_delta,
+)
 
 
 class SerializerTests(TestCase):
@@ -175,6 +181,35 @@ class SerializerTests(TestCase):
         self.assertEqual(
             dict(MetadataComparisonTableSerializer(INPUT_DATA).data), EXPECTED_OUTPUT
         )
+
+
+class IsBlockedTests(TestCase):
+    def setUp(self):
+        self.rfc = RfcToBeFactory()
+        self.reason = RfcToBeBlockingReason.objects.create(
+            rfc_to_be=self.rfc,
+            reason=BlockingReason.objects.get(slug=BlockingReason.LABEL_STREAM_HOLD),
+        )
+
+    def _is_blocked(self, serializer_class, prefetched):
+        qs = RfcToBe.objects.filter(pk=self.rfc.pk)
+        if prefetched:
+            qs = qs.with_blocking_reasons()
+        return serializer_class(qs.get()).data["is_blocked"]
+
+    def test_open_reason_is_blocked(self):
+        for serializer_class in (QueueItemSerializer, RfcToBeSerializer):
+            for prefetched in (True, False):
+                with self.subTest(serializer=serializer_class, prefetched=prefetched):
+                    self.assertTrue(self._is_blocked(serializer_class, prefetched))
+
+    def test_resolved_reason_is_not_blocked(self):
+        self.reason.resolved = timezone.now()
+        self.reason.save()
+        for serializer_class in (QueueItemSerializer, RfcToBeSerializer):
+            for prefetched in (True, False):
+                with self.subTest(serializer=serializer_class, prefetched=prefetched):
+                    self.assertFalse(self._is_blocked(serializer_class, prefetched))
 
 
 class LabelHistoryDescriptionTests(TestCase):

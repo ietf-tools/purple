@@ -32,7 +32,6 @@ from .intervals import (
     clip,
     covered_at,
     first_clear_after,
-    intersect_intervals,
     merge_intervals,
     overlap_seconds,
     subtract_intervals,
@@ -183,26 +182,20 @@ def _awaiting_ref_doc_ids(candidate_ids: list[int]) -> set[int]:
     )
 
 
-def _blocked_reason_doc_ids(candidate_ids: list[int]) -> set[int]:
-    """Subset of ``candidate_ids`` that have any recorded blocking reason."""
-    return set(
-        RfcToBeBlockingReason.objects.filter(rfc_to_be_id__in=candidate_ids)
-        .values_list("rfc_to_be_id", flat=True)
-        .distinct()
-    )
-
-
 def _candidate_docs(earliest: datetime.datetime, include_legacy: bool):
     """Docs that could contribute time to windows starting at ``earliest``.
 
     Excludes withdrawn docs and docs published before the range (their time is
     all in the past). Keeps only docs that can produce intervals: those with an
-    assignment, or — when legacy matters — those that ever held a state label.
+    assignment or a blocking reason, or — when legacy matters — those that ever
+    held a state label.
     """
     docs = RfcToBe.objects.exclude(disposition_id="withdrawn").filter(
         models.Q(published_at__isnull=True) | models.Q(published_at__gte=earliest)
     )
-    contributes = models.Q(assignment__isnull=False)
+    contributes = models.Q(assignment__isnull=False) | models.Q(
+        rfctobeblockingreason__isnull=False
+    )
     if include_legacy:
         historical_labels = apps.get_model("rpc", "HistoricalRfcToBeLabel")
         ever_state = historical_labels.objects.filter(
@@ -240,7 +233,6 @@ def queue_rollup(
     doc_ids = [d.pk for d in docs]
     legacy_ids = _legacy_state_doc_ids(doc_ids) if include_legacy else set()
     awaiting_ids = _awaiting_ref_doc_ids(doc_ids)
-    reason_ids = _blocked_reason_doc_ids(doc_ids)
 
     # Bulk-load every per-doc history walk the category build needs, so the
     # rollup runs a handful of queries instead of several per document.
@@ -267,14 +259,17 @@ def queue_rollup(
         """Per-doc ``{category: (is_blocked, merged_intervals)}`` from bulk data.
 
         ``category`` is an assignment role slug (post-transition) or a legacy
-        state label's display text (pre-transition). ``awaiting ref:`` time is carved
-        out of ``final_review_editor`` into a blocked ``awaiting_ref`` category, and —
-        for docs with blocking reasons — the single ``blocked`` category is itemised
-        into one blocked category per reason (mirroring the doc timeline). All
+        state label's display text (pre-transition). ``awaiting ref:`` time is a
+        blocked ``awaiting_ref`` category, and post-transition blocked time is one
+        blocked category per blocking reason (mirroring the doc timeline). Blocked
+        time takes precedence, so it is carved out of every working category. All
         sourced from the bulk lookups above rather than per-doc queries.
         """
         raw: dict[str, tuple[bool, list]] = {}
         for role_id, is_blocked, runs in seg_by_doc.get(doc_id, []):
+            if is_blocked:
+                # Blocked time comes from the blocking reasons below.
+                continue
             _b, intervals = raw.setdefault(role_id, (is_blocked, []))
             intervals.extend((start, end) for start, end, _state in runs)
         if doc_id in legacy_ids:
@@ -298,39 +293,36 @@ def queue_rollup(
             ]
             awaiting = merge_intervals(awaiting_raw, now) if awaiting_raw else []
             if awaiting:
-                fre = result.get("final_review_editor")
-                if fre is not None:
-                    result["final_review_editor"] = (
-                        fre[0],
-                        subtract_intervals(fre[1], awaiting),
-                    )
                 result["awaiting_ref"] = (True, awaiting)
-        if doc_id in reason_ids:
-            reasons = reason_by_doc.get(doc_id, {})
-            if reasons:
-                # Itemise the blocked category per reason. Constrain each reason
-                # to the actual blocked-assignment time so a reason that overruns
-                # it can't credit un-blocked time, and surface any blocked time no
-                # reason explains as "blocked (other)", so the per-reason lanes
-                # still sum to the blocked assignment.
-                blocked_cat = result.pop("blocked", None)
-                blocked_ivs = blocked_cat[1] if blocked_cat else []
-                covered: list = []
-                for name, intervals in reasons.items():
-                    within = intersect_intervals(intervals, blocked_ivs)
-                    if within:
-                        result[name] = (True, within)
-                        covered.extend(within)
-                remainder = subtract_intervals(
-                    blocked_ivs, merge_intervals(covered, now)
-                )
-                if remainder:
-                    result["blocked (other)"] = (True, remainder)
-        return result
+        for name, intervals in reason_by_doc.get(doc_id, {}).items():
+            result[name] = (True, intervals)
+        blocked = _blocked_union(result)
+        return {
+            category: (
+                is_blocked,
+                intervals if is_blocked else subtract_intervals(intervals, blocked),
+            )
+            for category, (is_blocked, intervals) in result.items()
+        }
 
-    doc_data = [
-        (rfc.enqueued_at, rfc.published_at, _categories(rfc.pk)) for rfc in docs
-    ]
+    def _blocked_union(categories: dict[str, tuple[bool, list]]) -> list:
+        """All blocked categories merged, so overlapping reasons count once."""
+        return merge_intervals(
+            [
+                iv
+                for is_blocked, intervals in categories.values()
+                if is_blocked
+                for iv in intervals
+            ],
+            now,
+        )
+
+    doc_data = []
+    for rfc in docs:
+        categories = _categories(rfc.pk)
+        doc_data.append(
+            (rfc.enqueued_at, rfc.published_at, categories, _blocked_union(categories))
+        )
 
     periods: list[dict] = []
     for window in windows:
@@ -343,7 +335,7 @@ def queue_rollup(
         working_total = 0.0
         member_count = 0
 
-        for enqueued, published, categories in doc_data:
+        for enqueued, published, categories, blocked_union in doc_data:
             # Bin membership: entered by the period end, and had not left the
             # queue before the period started. A doc with no enqueue time can't
             # be placed, so it is not a member (matching queue_counts_rollup).
@@ -361,10 +353,9 @@ def queue_rollup(
                     continue
                 slot = role_totals.setdefault(role, [is_blocked, 0.0])
                 slot[1] += seconds
-                if is_blocked:
-                    blocked_total += seconds
-                else:
+                if not is_blocked:
                     working_total += seconds
+            blocked_total += overlap_seconds(blocked_union, start, eff_end)
 
         by_role = [
             {"role": role, "is_blocked": is_blocked, "seconds": seconds}
@@ -388,14 +379,9 @@ def queue_rollup(
 
 
 def _blocked_doc_ids(candidate_ids: list[int]) -> set[int]:
-    """Docs ever blocked (blocked assignment, blocking reason, or a legacy
-    blocked-state label) — the only ones needing a blocked-interval walk."""
+    """Docs ever blocked (blocking reason, or a legacy blocked-state label) —
+    the only ones needing a blocked-interval walk."""
     ids = set(
-        Assignment.objects.filter(
-            rfc_to_be_id__in=candidate_ids, role__slug="blocked"
-        ).values_list("rfc_to_be_id", flat=True)
-    )
-    ids |= set(
         RfcToBeBlockingReason.objects.filter(
             rfc_to_be_id__in=candidate_ids
         ).values_list("rfc_to_be_id", flat=True)
@@ -569,12 +555,12 @@ def _blocked_intervals_by_doc(
 ) -> dict[int, list[tuple[datetime.datetime, datetime.datetime]]]:
     """Bulk equivalent of ``document_intervals(...)[0]`` — the blocked union.
 
-    Blocked assignments (post-transition) + blocked-equivalent legacy labels
+    Blocking reasons (post-transition) + blocked-equivalent legacy labels
     (pre-transition, only for ``legacy_ids``) + any ``awaiting ref:`` time.
     """
     if not doc_ids:
         return {}
-    seg = _assignment_segments_by_doc(doc_ids)
+    reason_by_doc = _blocked_reason_intervals_by_doc(doc_ids, now)
     legacy_blocked_pks = set(
         Label.objects.filter(slug__in=LEGACY_BLOCKED_LABEL_SLUGS).values_list(
             "pk", flat=True
@@ -589,9 +575,8 @@ def _blocked_intervals_by_doc(
     out: dict[int, list] = {}
     for doc_id in doc_ids:
         raw: list = []
-        for _role, is_blocked, runs in seg.get(doc_id, []):
-            if is_blocked:
-                raw.extend((start, end) for start, end, _state in runs)
+        for intervals in reason_by_doc.get(doc_id, {}).values():
+            raw.extend(intervals)
         if doc_id in legacy_ids:
             for lpk in legacy_blocked_pks:
                 for start, end in label_iv.get(doc_id, {}).get(lpk, []):
@@ -609,8 +594,9 @@ def _blocked_reason_intervals_by_doc(
 ) -> dict[int, dict[str, list[tuple[datetime.datetime, datetime.datetime]]]]:
     """Per-doc merged blocked intervals keyed by blocking-reason name.
 
-    Source for itemising the queue's blocked time by reason (same
-    RfcToBeBlockingReason records as the doc timeline's reason lanes).
+    Source of the queue's post-transition blocked time (same
+    RfcToBeBlockingReason records as the doc timeline's reason lanes). Clipped
+    to on/after the transition, like assignment runs.
     Returns ``{doc_id: {reason_name: intervals}}``.
     """
     if not doc_ids:
@@ -621,7 +607,9 @@ def _blocked_reason_intervals_by_doc(
         .order_by("since_when")
         .values_list("rfc_to_be_id", "reason__name", "since_when", "resolved")
     ):
-        raw.setdefault(doc_id, {}).setdefault(name, []).append((since, resolved))
+        clipped = clip(since, resolved, lo=TRANSITION_DATE)
+        if clipped is not None:
+            raw.setdefault(doc_id, {}).setdefault(name, []).append(clipped)
     return {
         doc_id: {name: merge_intervals(ivs, now) for name, ivs in by_reason.items()}
         for doc_id, by_reason in raw.items()

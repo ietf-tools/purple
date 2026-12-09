@@ -465,10 +465,7 @@ const columns = [
         )
       }
 
-      const isBlocked =
-        data.row.original.assignmentSet?.some(
-          (a) => a.role === 'blocked' && a.state === 'in_progress'
-        ) ?? false
+      const isBlocked = data.row.original.isBlocked ?? false
 
       return h(
         'ul',
@@ -648,13 +645,9 @@ const table = useVueTable({
 
     const isBlockedFilterFn = () => {
       if (isBlockedTristate.value === true) {
-        return Boolean(
-          d.assignmentSet ? d.assignmentSet.filter((a) => a.role === 'blocked').length > 0 : false
-        )
+        return Boolean(d.isBlocked)
       } else if (isBlockedTristate.value === false) {
-        return Boolean(
-          d.assignmentSet ? d.assignmentSet.filter((a) => a.role === 'blocked').length === 0 : true
-        )
+        return !d.isBlocked
       } else if (isBlockedTristate.value == TRISTATE_MIXED) {
         return true
       }

@@ -6454,6 +6454,9 @@ components:
           items:
             $ref: "#/components/schemas/RfcToBeBlockingReason"
           readOnly: true
+        is_blocked:
+          type: boolean
+          readOnly: true
       required:
         - disposition
         - draft_url
@@ -6762,6 +6765,9 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/RfcToBeBlockingReason"
+          readOnly: true
+        is_blocked:
+          type: boolean
           readOnly: true
         stream_manager:
           allOf:
