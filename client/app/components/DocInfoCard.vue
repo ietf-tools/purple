@@ -250,7 +250,8 @@
                   :id="rfcToBe.id"
                   :initial-subseries="sub"
                   :on-success="() => props.refresh?.()">
-                  {{ sub.displayName }}<span v-if="idx < rfcToBe.subseries.length - 1">, </span>
+                  {{ sub.displayName
+                  }}<template v-if="idx < rfcToBe.subseries.length - 1">, </template>
                 </EditSubseries>
               </div>
             </template>
@@ -326,12 +327,13 @@
                 <span v-for="(doc, idx) in obsoletes" :key="doc.id">
                   <NuxtLink :to="relatedDocHref(doc)" class="text-blue-600 hover:underline">
                     RFC {{ doc.targetRfcNumber }} </NuxtLink
-                  ><span v-if="idx < obsoletes.length - 1">, </span>
+                  ><template v-if="idx < obsoletes.length - 1">, </template>
                 </span>
               </div>
               <div v-else class="flex-1 text-gray-500">(none)</div>
               <div>
                 <button
+                  type="button"
                   @click="isEditingObsoletes = true"
                   :class="[classForBtnType.outline, 'px-2 py-1']">
                   <Icon name="uil:pen" />
@@ -348,6 +350,7 @@
                     RFC {{ doc.targetRfcNumber }}
                   </NuxtLink>
                   <button
+                    type="button"
                     v-if="doc.id"
                     @click="removeRelatedDocument(doc.id)"
                     class="text-red-600 hover:text-red-800 px-2 py-1">
@@ -365,6 +368,7 @@
                   ref="newObsoletesInput"
                   @keyup.enter="addRelatedDocument(newObsoletesRfc, 'obs')" />
                 <button
+                  type="button"
                   @click="addRelatedDocument(newObsoletesRfc, 'obs')"
                   :disabled="!newObsoletesRfc"
                   class="px-3 py-1 text-sm bg-blue-600 text-white rounded disabled:bg-gray-300">
@@ -373,6 +377,7 @@
               </div>
               <div class="flex justify-end">
                 <button
+                  type="button"
                   @click="isEditingObsoletes = false"
                   class="text-xs text-gray-500 hover:text-gray-700 underline">
                   Done
@@ -390,12 +395,13 @@
                 <span v-for="(doc, idx) in updates" :key="doc.id">
                   <NuxtLink :to="relatedDocHref(doc)" class="text-blue-600 hover:underline">
                     RFC {{ doc.targetRfcNumber }} </NuxtLink
-                  ><span v-if="idx < updates.length - 1">, </span>
+                  ><template v-if="idx < updates.length - 1">, </template>
                 </span>
               </div>
               <div v-else class="flex-1 text-gray-500">(none)</div>
               <div>
                 <button
+                  type="button"
                   @click="isEditingUpdates = true"
                   :class="[classForBtnType.outline, 'px-2 py-1']">
                   <Icon name="uil:pen" />
@@ -412,6 +418,7 @@
                     RFC {{ doc.targetRfcNumber }}
                   </NuxtLink>
                   <button
+                    type="button"
                     v-if="doc.id"
                     @click="removeRelatedDocument(doc.id)"
                     class="text-red-600 hover:text-red-800 px-2 py-1">
@@ -429,6 +436,7 @@
                   ref="newUpdatesInput"
                   @keyup.enter="addRelatedDocument(newUpdatesRfc, 'updates')" />
                 <button
+                  type="button"
                   @click="addRelatedDocument(newUpdatesRfc, 'updates')"
                   :disabled="!newUpdatesRfc"
                   class="px-3 py-1 text-sm bg-blue-600 text-white rounded disabled:bg-gray-300">
@@ -437,6 +445,7 @@
               </div>
               <div class="flex justify-end">
                 <button
+                  type="button"
                   @click="isEditingUpdates = false"
                   class="text-xs text-gray-500 hover:text-gray-700 underline">
                   Done
@@ -455,7 +464,7 @@
                       ? `RFC ${doc.targetRfcNumber}`
                       : doc.targetDraftName
                   }} </NuxtLink
-                ><span v-if="idx < obsoletedBy.length - 1">, </span>
+                ><template v-if="idx < obsoletedBy.length - 1">, </template>
               </span>
             </div>
             <div v-else class="text-sm text-gray-500">(none)</div>
@@ -471,7 +480,7 @@
                       ? `RFC ${doc.targetRfcNumber}`
                       : doc.targetDraftName
                   }} </NuxtLink
-                ><span v-if="idx < updatedBy.length - 1">, </span>
+                ><template v-if="idx < updatedBy.length - 1">, </template>
               </span>
             </div>
             <div v-else class="text-sm text-gray-500">(none)</div>
@@ -548,6 +557,7 @@
               <div v-else class="flex-1 text-gray-500">(none)</div>
               <div v-if="!props.isReadOnly">
                 <button
+                  type="button"
                   @click="isEditingAdditionalEmails = true"
                   :class="[classForBtnType.outline, 'px-2 py-1']">
                   <Icon name="uil:pen" />
@@ -562,6 +572,7 @@
                   class="flex items-center justify-between text-sm">
                   <span>{{ email.email }}</span>
                   <button
+                    type="button"
                     v-if="email.id"
                     @click="removeEmail(email.id)"
                     class="text-red-600 hover:text-red-800 px-2 py-1">
@@ -579,6 +590,7 @@
                   ref="newEmailInput"
                   @keyup.enter="addEmail" />
                 <button
+                  type="button"
                   @click="addEmail"
                   :disabled="!newEmail"
                   class="px-3 py-1 text-sm bg-blue-600 text-white rounded disabled:bg-gray-300">
@@ -587,6 +599,7 @@
               </div>
               <div class="flex justify-end">
                 <button
+                  type="button"
                   @click="isEditingAdditionalEmails = false"
                   class="text-xs text-gray-500 hover:text-gray-700 underline">
                   Done
