@@ -93,6 +93,7 @@ from .models import (
     RfcToBeBlockingReason,
     RpcDocumentComment,
     RpcPerson,
+    RpcProcessingPeriod,
     RpcRelatedDocument,
     RpcRole,
     SourceFormatName,
@@ -1466,6 +1467,7 @@ class RfcToBeViewSet(viewsets.ModelViewSet):
         .with_active_actionholders()
         .with_activity_assignments()
         .with_cluster()
+        .with_final_review_state()
         .prefetch_related("labels", "subseriesmember_set", "additionalemail_set")
         .prefetch_related(
             Prefetch(
@@ -1684,6 +1686,32 @@ class RfcToBeViewSet(viewsets.ModelViewSet):
             apply_manual_block(rfctobe, comment=comment)
         else:
             apply_manual_unblock(rfctobe)
+        return Response(status=204)
+
+    @extend_schema(
+        methods=["post"],
+        operation_id="documents_rpc_processing_start",
+        request=None,
+        responses={204: None},
+    )
+    @extend_schema(
+        methods=["delete"],
+        operation_id="documents_rpc_processing_stop",
+        request=None,
+        responses={204: None},
+    )
+    @action(detail=True, methods=["post", "delete"], url_path="rpc_processing")
+    def rpc_processing(self, request, draft__name=None):
+        """Turn RPC processing on (POST) or off (DELETE)."""
+        rfctobe = self.get_object()
+        if request.method == "POST":
+            if not rfctobe.in_final_review:
+                raise serializers.ValidationError("Document is not in final review")
+            RpcProcessingPeriod.objects.get_or_create(rfc_to_be=rfctobe, ended=None)
+        else:
+            RpcProcessingPeriod.objects.filter(
+                rfc_to_be=rfctobe, ended__isnull=True
+            ).update(ended=timezone.now())
         return Response(status=204)
 
     @extend_schema(

@@ -963,6 +963,41 @@ paths:
               schema:
                 $ref: "#/components/schemas/PublishPermissionDenied"
           description: User is not permitted to publish this RFC
+  /api/rpc/documents/{draft__name}/rpc_processing/:
+    post:
+      operationId: documents_rpc_processing_start
+      description: Turn RPC processing on (POST) or off (DELETE).
+      parameters:
+        - in: path
+          name: draft__name
+          schema:
+            type: string
+            description: Name of draft
+          required: true
+      tags:
+        - purple
+      security:
+        - cookieAuth: []
+      responses:
+        "204":
+          description: No response body
+    delete:
+      operationId: documents_rpc_processing_stop
+      description: Turn RPC processing on (POST) or off (DELETE).
+      parameters:
+        - in: path
+          name: draft__name
+          schema:
+            type: string
+            description: Name of draft
+          required: true
+      tags:
+        - purple
+      security:
+        - cookieAuth: []
+      responses:
+        "204":
+          description: No response body
   /api/rpc/documents/{draft__name}/sync_metadata/:
     post:
       operationId: documents_sync_metadata
@@ -6759,6 +6794,12 @@ components:
             $ref: "#/components/schemas/RfcToBeBlockingReason"
           readOnly: true
         is_blocked:
+          type: boolean
+          readOnly: true
+        in_final_review:
+          type: boolean
+          readOnly: true
+        rpc_processing:
           type: boolean
           readOnly: true
         stream_manager:

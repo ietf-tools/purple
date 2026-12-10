@@ -1007,6 +1007,8 @@ class RfcToBeSerializer(serializers.ModelSerializer):
     )
     blocking_reasons = RfcToBeBlockingReasonSerializer(many=True, read_only=True)
     is_blocked = serializers.SerializerMethodField()
+    in_final_review = serializers.SerializerMethodField()
+    rpc_processing = serializers.SerializerMethodField()
     disposition = NameSerializer(read_only=True)
     stream = NameSerializer(read_only=True, help_text="Current stream")
     std_level = NameSerializer(read_only=True, help_text="Current StdLevel")
@@ -1086,6 +1088,18 @@ class RfcToBeSerializer(serializers.ModelSerializer):
     def get_is_blocked(self, obj: RfcToBe) -> bool:
         return _rfctobe_is_blocked(obj)
 
+    def get_in_final_review(self, obj: RfcToBe) -> bool:
+        annotated = getattr(obj, "in_final_review", None)
+        if annotated is not None:
+            return annotated
+        return RfcToBe.objects.in_final_review().filter(pk=obj.pk).exists()
+
+    def get_rpc_processing(self, obj: RfcToBe) -> bool:
+        annotated = getattr(obj, "rpc_processing", None)
+        if annotated is not None:
+            return annotated
+        return obj.rpcprocessingperiod_set.filter(ended__isnull=True).exists()
+
     class Meta:
         model = RfcToBe
         fields = [
@@ -1131,6 +1145,8 @@ class RfcToBeSerializer(serializers.ModelSerializer):
             "repository",
             "blocking_reasons",
             "is_blocked",
+            "in_final_review",
+            "rpc_processing",
             "stream_manager",
             "stream_manager_id",
             "is_april_first_rfc",

@@ -32,6 +32,7 @@ from rpc.models import (
     RfcToBeBlockingReason,
     RpcDocumentComment,
     RpcPerson,
+    RpcProcessingPeriod,
     RpcRelatedDocument,
     RpcRole,
 )
@@ -2438,3 +2439,53 @@ class WithdrawDocumentTests(TestCase):
                 rfc_to_be=self.rfc, resolved__isnull=True
             ).exists()
         )
+
+
+class RpcProcessingTests(TestCase):
+    def setUp(self):
+        self.client.force_login(
+            get_user_model().objects.create_user(
+                username="rpc-processing-user", password="pw", name="Processing User"
+            )
+        )
+        self.rfc = RfcToBeFactory(draft__name="draft-test-rpc-processing")
+        self.url = f"/api/rpc/documents/{self.rfc.draft.name}/rpc_processing/"
+
+    def start_final_review(self):
+        AssignmentFactory(
+            rfc_to_be=self.rfc, role=RpcRoleFactory(slug="final_review_editor")
+        )
+
+    def annotated(self):
+        return RfcToBe.objects.with_final_review_state().get(pk=self.rfc.pk)
+
+    def test_start_requires_final_review(self):
+        resp = self.client.post(self.url)
+        self.assertEqual(resp.status_code, 400, resp.content)
+        self.assertFalse(RpcProcessingPeriod.objects.exists())
+
+    def test_start_and_stop(self):
+        self.start_final_review()
+        self.assertTrue(self.annotated().in_final_review)
+        self.assertFalse(self.annotated().rpc_processing)
+
+        resp = self.client.post(self.url)
+        self.assertEqual(resp.status_code, 204, resp.content)
+        self.assertTrue(self.annotated().rpc_processing)
+
+        resp = self.client.post(self.url)
+        self.assertEqual(resp.status_code, 204, resp.content)
+        self.assertEqual(
+            RpcProcessingPeriod.objects.filter(rfc_to_be=self.rfc).count(), 1
+        )
+
+        resp = self.client.delete(self.url)
+        self.assertEqual(resp.status_code, 204, resp.content)
+        self.assertFalse(self.annotated().rpc_processing)
+        period = RpcProcessingPeriod.objects.get(rfc_to_be=self.rfc)
+        self.assertIsNotNone(period.ended)
+
+    def test_stop_without_open_period(self):
+        resp = self.client.delete(self.url)
+        self.assertEqual(resp.status_code, 204, resp.content)
+        self.assertFalse(RpcProcessingPeriod.objects.exists())

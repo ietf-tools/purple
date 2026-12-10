@@ -253,6 +253,19 @@ class RfcToBeQuerySet(models.QuerySet):
             )
         )
 
+    def with_final_review_state(self):
+        """Annotate in_final_review and rpc_processing."""
+        return self.annotate(
+            in_final_review=Exists(
+                RfcToBe.objects.in_final_review().filter(pk=OuterRef("pk"))
+            ),
+            rpc_processing=Exists(
+                RpcProcessingPeriod.objects.filter(
+                    rfc_to_be=OuterRef("pk"), ended__isnull=True
+                )
+            ),
+        )
+
     def with_final_approvals(self):
         return self.prefetch_related(
             Prefetch(
@@ -657,6 +670,29 @@ class RfcToBeBlockingReason(models.Model):
     def __str__(self):
         status = "Resolved" if self.resolved else "Active"
         return f"{status} blocking reason '{self.reason.slug}' for {self.rfc_to_be}"
+
+
+class RpcProcessingPeriod(models.Model):
+    """A period in which the RPC works on a document in final review."""
+
+    rfc_to_be = models.ForeignKey(RfcToBe, on_delete=models.PROTECT)
+    started = models.DateTimeField(default=timezone.now)
+    ended = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["rfc_to_be"],
+                condition=models.Q(ended__isnull=True),
+                name="unique_open_rpc_processing_per_rfc",
+                violation_error_message="RPC processing is already on",
+            ),
+        ]
+        ordering = ["-started"]
+
+    def __str__(self):
+        status = "Ended" if self.ended else "Open"
+        return f"{status} RPC processing period for {self.rfc_to_be}"
 
 
 class StdLevelNameManager(models.Manager):
