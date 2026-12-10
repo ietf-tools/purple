@@ -304,6 +304,21 @@ const columns = [
       return aDiffInDays > bDiffInDays ? 1 : aDiffInDays < bDiffInDays ? -1 : 0
     }
   }),
+  columnHelper.accessor('refsReceivedAt', {
+    header: () =>
+      h('div', { class: 'text-center' }, [
+        h('div', 'All Refs Received'),
+        h('div', { class: 'text-xs' }, '(Weeks since)')
+      ]),
+    cell: (data) => {
+      if (!data.row.original.hasNormrefs) return '-'
+      const value = data.getValue()
+      if (!value) return ''
+      return renderEnqueuedAt(calculateEnqueuedAtData(value))
+    },
+    sortingFn: 'datetime',
+    sortUndefined: 'last'
+  }),
   columnHelper.accessor('actionholderSet', {
     header: 'Action Holders',
     cell: (data) => {

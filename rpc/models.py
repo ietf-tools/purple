@@ -16,6 +16,7 @@ from django.db.models import (
     Case,
     Count,
     Exists,
+    F,
     OuterRef,
     Prefetch,
     Q,
@@ -23,6 +24,7 @@ from django.db.models import (
     Value,
     When,
 )
+from django.db.models.functions import Greatest
 from django.utils import timezone
 from rules.contrib.models import RulesModel
 from simple_history.models import HistoricalRecords
@@ -174,6 +176,60 @@ class RfcToBeQuerySet(models.QuerySet):
             .values("history_date")[:1]
         )
         return self.annotate(enqueued_at=enqueued_at_subquery)
+
+    def with_refs_received_at(self):
+        """Annotate when all of the document's direct references were in the queue.
+
+        That is the later of the document's own enqueue date and those of the
+        queue documents it references. Null while a direct reference is not
+        received, and null for a document without normative references;
+        has_normrefs tells the two apart.
+        """
+        HistoricalRfcToBe = RfcToBe.history.model
+
+        def enqueued_at(outer_ref):
+            return Subquery(
+                HistoricalRfcToBe.objects.filter(id=outer_ref, history_type="+")
+                .order_by("history_date")
+                .values("history_date")[:1]
+            )
+
+        latest_reference_enqueued_at = Subquery(
+            RpcRelatedDocument.objects.filter(
+                source=OuterRef("pk"),
+                relationship__slug=DocRelationshipName.REFQUEUE_RELATIONSHIP_SLUG,
+                target_rfctobe__isnull=False,
+            )
+            .annotate(target_enqueued_at=enqueued_at(OuterRef("target_rfctobe_id")))
+            .order_by(F("target_enqueued_at").desc(nulls_last=True))
+            .values("target_enqueued_at")[:1]
+        )
+        reference_not_received = Exists(
+            RpcRelatedDocument.objects.filter(
+                source=OuterRef("pk"),
+                relationship__slug=DocRelationshipName.NOT_RECEIVED_RELATIONSHIP_SLUG,
+            )
+        )
+        has_normrefs = Exists(
+            RpcRelatedDocument.objects.filter(
+                source=OuterRef("pk"),
+                relationship__slug__in=[
+                    DocRelationshipName.REFQUEUE_RELATIONSHIP_SLUG,
+                    DocRelationshipName.NOT_RECEIVED_RELATIONSHIP_SLUG,
+                ],
+            )
+        )
+        return self.annotate(
+            has_normrefs=has_normrefs,
+            refs_received_at=Case(
+                When(reference_not_received, then=Value(None)),
+                When(~has_normrefs, then=Value(None)),
+                default=Greatest(
+                    enqueued_at(OuterRef("pk")), latest_reference_enqueued_at
+                ),
+                output_field=models.DateTimeField(),
+            ),
+        )
 
     def with_final_review_started_at(self):
         HistoricalAssignment = Assignment.history.model
