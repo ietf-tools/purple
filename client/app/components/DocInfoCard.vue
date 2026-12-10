@@ -52,7 +52,7 @@
               </template>
               <BaseBadge
                 v-else-if="rfcToBe.assignmentSet?.length"
-                label="RPC processing"
+                label="RPC working"
                 color="sky"
                 title="Someone at the RPC has an open assignment on this document." />
               <BaseBadge
