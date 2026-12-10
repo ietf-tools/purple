@@ -1707,6 +1707,8 @@ class RfcToBeViewSet(viewsets.ModelViewSet):
         if request.method == "POST":
             if not rfctobe.in_final_review:
                 raise serializers.ValidationError("Document is not in final review")
+            if not rfctobe.blocking_reasons:
+                raise serializers.ValidationError("Document is not blocked")
             RpcProcessingPeriod.objects.get_or_create(rfc_to_be=rfctobe, ended=None)
         else:
             RpcProcessingPeriod.objects.filter(

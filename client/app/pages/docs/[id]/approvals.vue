@@ -5,7 +5,9 @@
     <DocTabs :current-tab="currentTab" :draft-name="draftName" />
 
     <div class="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
-      <BaseCard v-if="rfcToBe?.inFinalReview" class="mt-6">
+      <BaseCard
+        v-if="rfcToBe?.inFinalReview && (rfcToBe.isBlocked || rfcToBe.rpcProcessing)"
+        class="mt-6">
         <HeadlessSwitchGroup as="div" class="flex items-center gap-4">
           <HeadlessSwitch
             :model-value="rfcToBe.rpcProcessing ?? false"

@@ -2456,6 +2456,12 @@ class RpcProcessingTests(TestCase):
             rfc_to_be=self.rfc, role=RpcRoleFactory(slug="final_review_editor")
         )
 
+    def block(self):
+        reason, _ = BlockingReason.objects.get_or_create(
+            slug=BlockingReason.MANUAL_HOLD, defaults={"name": "Manual hold"}
+        )
+        RfcToBeBlockingReason.objects.create(rfc_to_be=self.rfc, reason=reason)
+
     def annotated(self):
         return RfcToBe.objects.with_final_review_state().get(pk=self.rfc.pk)
 
@@ -2464,8 +2470,15 @@ class RpcProcessingTests(TestCase):
         self.assertEqual(resp.status_code, 400, resp.content)
         self.assertFalse(RpcProcessingPeriod.objects.exists())
 
+    def test_start_requires_block(self):
+        self.start_final_review()
+        resp = self.client.post(self.url)
+        self.assertEqual(resp.status_code, 400, resp.content)
+        self.assertFalse(RpcProcessingPeriod.objects.exists())
+
     def test_start_and_stop(self):
         self.start_final_review()
+        self.block()
         self.assertTrue(self.annotated().in_final_review)
         self.assertFalse(self.annotated().rpc_processing)
 
