@@ -2327,6 +2327,32 @@ class IntakeMailTemplateTests(TestCase):
         self.assertIn("related to these comments.\n\n\nx)  Would you like", body)
 
 
+@patch("datatracker.models.Document._fetch", return_value=None)
+@patch(
+    "datatracker.models.DatatrackerPerson.email",
+    new=property(lambda person: f"{person.datatracker_id}@example.org"),
+)
+class PublicationMailTemplateTests(TestCase):
+    def setUp(self):
+        self.client.force_login(
+            get_user_model().objects.create_user(username="pub-mail-user", name="Pub")
+        )
+
+    def announcement_body(self, rfc_to_be):
+        resp = self.client.get(f"/api/rpc/mailtemplate/{rfc_to_be.pk}/")
+        self.assertEqual(resp.status_code, 200, resp.content)
+        return next(
+            t["template"]["body"]
+            for t in resp.json()
+            if t["template"]["msgtype"] == "publication"
+        )
+
+    def test_id_tag_uses_the_rfctobe_revision(self, *_):
+        rfc_to_be = RfcToBeFactory(draft__rev="22", rev="23")
+        body = self.announcement_body(rfc_to_be)
+        self.assertIn(f"I-D Tag:    {rfc_to_be.draft.name}-23", body)
+
+
 class RfcListTests(SimpleTestCase):
     def test_wording(self):
         self.assertEqual(_rfc_list([1]), "RFC 1")
