@@ -1270,6 +1270,27 @@ class PublicClusterConsistencyTests(TestCase):
         )
         self.assertEqual(ser.get_cluster(member), {"number": active.number})
 
+    def test_queue_is_blocked_only_with_open_reason(self):
+        from rpc.api import PublicQueueList
+        from rpc.serializers import PublicQueueItemSerializer
+
+        def is_blocked():
+            item = PublicQueueList.queryset.all().get(pk=rfc.pk)
+            return PublicQueueItemSerializer(item).data["is_blocked"]
+
+        rfc = RfcToBeFactory(disposition=DispositionNameFactory(slug="in_progress"))
+        reason, _ = BlockingReason.objects.get_or_create(
+            slug="label_author_input_required",
+            defaults={"name": "Author Input Required"},
+        )
+        RfcToBeBlockingReason.objects.create(
+            rfc_to_be=rfc, reason=reason, resolved=timezone.now()
+        )
+        self.assertFalse(is_blocked())
+
+        RfcToBeBlockingReason.objects.create(rfc_to_be=rfc, reason=reason)
+        self.assertTrue(is_blocked())
+
     def test_queue_shows_cluster_without_context(self):
         from rpc.serializers import PublicQueueItemSerializer
 
