@@ -16,7 +16,7 @@
 {% endif %}{% if rfc_to_be.obsoletes %}        Obsoletes:  {% for r in rfc_to_be.obsoletes %}RFC {{ r.rfc_number }}{% if not forloop.last %}, {% endif %}{% endfor %}
 {% endif %}
 
-        I-D Tag:    {{ rfc_to_be.draft.name }}-{{ rfc_to_be.draft.rev }}
+        I-D Tag:    {{ rfc_to_be.draft.name }}-{{ rfc_to_be.rev }}
 
         URL:        https://www.rfc-editor.org/info/rfc{{ rfc_to_be.rfc_number }}
 
