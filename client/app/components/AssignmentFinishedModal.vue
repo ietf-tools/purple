@@ -8,12 +8,7 @@
         </span>
       </h1>
       <div class="m-2 flex items-center gap-2">
-        <BaseButton
-          btnType="default"
-          class="flex items-center disabled:opacity-60 disabled:cursor-not-allowed"
-          :disabled="isBlocked"
-          :title="blockedTitle"
-          @click="openAssignmentModal()">
+        <BaseButton btnType="default" class="flex items-center" @click="openAssignmentModal()">
           <span>Assign…</span>
           <span v-if="isLoadingAssignmentModal" class="w-3">
             <Icon name="ei:spinner-3" size="1rem" class="animate-spin" />
@@ -37,9 +32,6 @@
               v-if="role !== 'blocked' && assignments.some(isOpen)"
               btnType="outline"
               size="xs"
-              class="disabled:opacity-60 disabled:cursor-not-allowed"
-              :disabled="isBlocked"
-              :title="blockedTitle"
               @click="openAssignmentModal(role)">
               Change
             </BaseButton>
@@ -82,19 +74,8 @@ const props = defineProps<Props>()
 const api = useApi()
 const { roleName } = useRoleName()
 
-// A blocked doc's work assignments are closed and held by an active (in_progress)
-// 'blocked' assignment, so changing them would create an inconsistent state.
-const isBlocked = computed(() =>
-  props.assignments.some((a) => a.role === 'blocked' && a.state === StateEnum.InProgress)
-)
 const isOpen = (assignment: Assignment) =>
   assignment.state === StateEnum.Assigned || assignment.state === StateEnum.InProgress
-
-const blockedTitle = computed(() =>
-  isBlocked.value
-    ? 'This document is blocked — resolve the block before changing assignments.'
-    : undefined
-)
 
 const assignmentsByRolesObj = groupBy(props.assignments, (assignment) => assignment.role)
 
@@ -129,7 +110,7 @@ const roleOrderIndex = (slug: string) =>
 // else on the latest role in pipeline order that someone currently holds.
 const openAssignmentModal = async (role?: Assignment['role']) => {
   const rfcToBeId = props.rfcToBe.id
-  if (rfcToBeId === undefined || isBlocked.value) return
+  if (rfcToBeId === undefined) return
 
   isLoadingAssignmentModal.value = true
   try {
