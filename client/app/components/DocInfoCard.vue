@@ -36,9 +36,7 @@
         </DescriptionListItem>
         <DescriptionListItem term="Work state" :spacing="spacing">
           <DescriptionListDetails>
-            <div
-              v-if="rfcToBe.disposition?.slug === 'in_progress'"
-              class="flex items-center gap-2">
+            <div v-if="rfcToBe.disposition?.slug === 'in_progress'" class="flex items-center gap-2">
               <template v-if="rfcToBe.blockingReasons?.some((r) => r.resolved == null)">
                 <BaseBadge
                   label="blocked"
