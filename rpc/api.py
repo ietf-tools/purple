@@ -63,7 +63,7 @@ from .lifecycle.final_approvals import (
     drop_pending_final_approvals_for_author,
     ensure_final_approval_for_author,
 )
-from .lifecycle.metadata import Metadata, MetadataComparator
+from .lifecycle.metadata import Metadata, MetadataComparator, normalize_abstract
 from .lifecycle.publication import (
     begin_publication_attempt,
     can_publish,
@@ -1717,7 +1717,7 @@ class RfcToBeViewSet(viewsets.ModelViewSet):
                 for author in rfctobe.authors.all()
             ],
             stream=rfctobe.stream.slug,
-            abstract=rfctobe.abstract,
+            abstract=normalize_abstract(rfctobe.abstract),
             pages=rfctobe.pages,
             std_level=rfctobe.std_level.slug,
             subseries=[

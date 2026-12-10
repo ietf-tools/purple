@@ -95,6 +95,19 @@ def _inline_text(elem) -> str:
     return "".join(parts)
 
 
+def normalize_abstract(text: str) -> str:
+    """Collapse whitespace within each paragraph, keeping blank-line breaks."""
+    paragraphs = re.split(r"\n\s*\n", text)
+
+    cleaned_paragraphs = []
+    for p in paragraphs:
+        cleaned_p = re.sub(r"\s+", " ", p).strip()
+        if cleaned_p:
+            cleaned_paragraphs.append(cleaned_p)
+
+    return "\n\n".join(cleaned_paragraphs)
+
+
 class Metadata:
     """Base class for metadata extraction"""
 
@@ -802,24 +815,12 @@ class MetadataComparator:
 
     def compare_abstract(self):
         """Compare abstract field"""
-
-        def clean_spacing_keep_paragraphs(text):
-            paragraphs = re.split(r"\n\s*\n", text)
-
-            cleaned_paragraphs = []
-            for p in paragraphs:
-                cleaned_p = re.sub(r"\s+", " ", p).strip()
-                if cleaned_p:
-                    cleaned_paragraphs.append(cleaned_p)
-
-            return "\n\n".join(cleaned_paragraphs)
-
         # Normalize whitespace within paragraphs, preserve paragraph breaks
         xml_abstract = self.xml_metadata.get("abstract", "")
-        xml_value = clean_spacing_keep_paragraphs(str(xml_abstract or ""))
+        xml_value = normalize_abstract(str(xml_abstract or ""))
 
         db_abstract = self.rfc_to_be.abstract or ""
-        db_value = clean_spacing_keep_paragraphs(db_abstract)
+        db_value = normalize_abstract(db_abstract)
 
         return {
             "field": "abstract",

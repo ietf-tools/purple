@@ -68,6 +68,7 @@ from .lifecycle.final_approvals import (
     drop_pending_final_approvals_for_author,
     ensure_final_approval_for_author,
 )
+from .lifecycle.metadata import normalize_abstract
 from .utils import next_rfc_number
 
 # Minimal data that rpcapi_client.FullDraft.from_json() accepts
@@ -2304,6 +2305,30 @@ class IntakeMailTemplateTests(TestCase):
         self.assertNotIn("reported errata", body)
         # The item before them is followed by the usual two blank lines.
         self.assertIn("related to these comments.\n\n\nx)  Would you like", body)
+
+
+class NormalizeAbstractTests(SimpleTestCase):
+    def test_draft_wrapping_is_removed(self):
+        abstract = (
+            "This document describes a modification\r\n"
+            "to the procedure.  The\r\n"
+            "dissemination is changed.  \r\n"
+            "\r\n"
+            "This document updates RFC 8955."
+        )
+        self.assertEqual(
+            normalize_abstract(abstract),
+            "This document describes a modification to the procedure. The "
+            "dissemination is changed.\n\nThis document updates RFC 8955.",
+        )
+
+    def test_blank_lines_between_paragraphs_collapse(self):
+        self.assertEqual(
+            normalize_abstract(" First.\n \n\n Second. \n"), "First.\n\nSecond."
+        )
+
+    def test_empty(self):
+        self.assertEqual(normalize_abstract(""), "")
 
 
 class RfcListTests(SimpleTestCase):

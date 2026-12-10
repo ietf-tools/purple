@@ -14,6 +14,7 @@ import rpcapi_client
 from rpcapi_client import RfcAuthorRequest, RfcPubRequest
 
 from datatracker.rpcapi import with_rpcapi
+from rpc.lifecycle.metadata import normalize_abstract
 from rpc.models import RfcToBe
 
 logger = logging.getLogger(__name__)
@@ -41,7 +42,7 @@ def publish_rfc_metadata(rfctobe, *, rpcapi: rpcapi_client.PurpleApi):
         ],
         group=rfctobe.group if rfctobe.group.strip() else None,
         stream=rfctobe.stream.slug,
-        abstract=rfctobe.abstract,
+        abstract=normalize_abstract(rfctobe.abstract),
         pages=rfctobe.pages,
         std_level=rfctobe.publication_std_level.slug,
         ad=(
