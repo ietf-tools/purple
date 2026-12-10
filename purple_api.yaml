@@ -6095,6 +6095,9 @@ components:
           items:
             $ref: "#/components/schemas/RfcToBeBlockingReason"
           readOnly: true
+        is_blocked:
+          type: boolean
+          readOnly: true
         authors:
           type: array
           items:
