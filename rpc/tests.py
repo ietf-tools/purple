@@ -2327,6 +2327,11 @@ class IntakeMailTemplateTests(TestCase):
         self.assertIn("related to these comments.\n\n\nx)  Would you like", body)
 
 
+@patch("datatracker.models.Document._fetch", return_value=None)
+@patch(
+    "datatracker.models.DatatrackerPerson.email",
+    new=property(lambda person: f"{person.datatracker_id}@example.org"),
+)
 class PublicationMailTemplateTests(TestCase):
     def setUp(self):
         self.client.force_login(
@@ -2342,7 +2347,7 @@ class PublicationMailTemplateTests(TestCase):
             if t["template"]["msgtype"] == "publication"
         )
 
-    def test_id_tag_uses_the_rfctobe_revision(self):
+    def test_id_tag_uses_the_rfctobe_revision(self, *_):
         rfc_to_be = RfcToBeFactory(draft__rev="22", rev="23")
         body = self.announcement_body(rfc_to_be)
         self.assertIn(f"I-D Tag:    {rfc_to_be.draft.name}-23", body)
