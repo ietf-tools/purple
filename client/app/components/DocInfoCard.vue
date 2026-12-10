@@ -19,21 +19,12 @@
               <div class="flex items-center gap-2">
                 <BaseBadge
                   :label="rfcToBe.disposition?.name ?? rfcToBe.disposition?.slug"
-                  :color="dispositionColor(rfcToBe.disposition?.slug)" />
-                <template
-                  v-if="
-                    rfcToBe.disposition?.slug === 'in_progress' &&
-                    rfcToBe.blockingReasons?.some((r) => r.resolved == null)
-                  ">
-                  <BaseBadge label="blocked" color="red" />
-                  <ul class="list-disc list-inside text-xs text-gray-500 leading-tight">
-                    <li
-                      v-for="br in rfcToBe.blockingReasons.filter((r) => r.resolved == null)"
-                      :key="br.reason?.slug">
-                      {{ formatBlockingReason(br) ?? '(no name)' }}
-                    </li>
-                  </ul>
-                </template>
+                  :color="dispositionColor(rfcToBe.disposition?.slug)"
+                  :title="
+                    rfcToBe.disposition?.slug === 'in_progress'
+                      ? 'In the RPC queue, not yet published.'
+                      : undefined
+                  " />
                 <span
                   v-if="rfcToBe.disposition?.slug === 'published' && rfcToBe.publishedAt"
                   class="text-sm text-gray-600">
@@ -43,24 +34,34 @@
             </PatchRfcToBeField>
           </DescriptionListDetails>
         </DescriptionListItem>
-        <DescriptionListItem term="RFC Number" :spacing="spacing">
+        <DescriptionListItem term="Work state" :spacing="spacing">
           <DescriptionListDetails>
-            <PatchRfcToBeField
-              fieldName="rfcNumber"
-              :is-read-only="props.isReadOnly"
-              :ui-mode="{
-                type: 'textbox',
-                isNumber: true,
-                rows: 1,
-                placeholder: 'RFC #',
-                initialValue: rfcToBe.rfcNumber?.toString()
-              }"
-              :draft-name="rfcToBe.name ?? ''"
-              :on-success="props.refresh">
-              <div class="font-mono">
-                {{ rfcToBe.rfcNumber || '(none)' }}
-              </div>
-            </PatchRfcToBeField>
+            <div v-if="rfcToBe.disposition?.slug === 'in_progress'" class="flex items-center gap-2">
+              <template v-if="rfcToBe.blockingReasons?.some((r) => r.resolved == null)">
+                <BaseBadge
+                  label="blocked"
+                  color="red"
+                  title="The RPC is waiting on outside input, such as authors, an action holder, or missing normative references." />
+                <ul class="list-disc list-inside text-xs text-gray-500 leading-tight">
+                  <li
+                    v-for="br in rfcToBe.blockingReasons.filter((r) => r.resolved == null)"
+                    :key="br.reason?.slug">
+                    {{ formatBlockingReason(br) ?? '(no name)' }}
+                  </li>
+                </ul>
+              </template>
+              <BaseBadge
+                v-else-if="rfcToBe.assignmentSet?.length"
+                label="RPC working"
+                color="sky"
+                title="Someone at the RPC has an open assignment on this document." />
+              <BaseBadge
+                v-else
+                label="Waiting for RPC"
+                color="gray"
+                title="Not blocked, but nobody at the RPC has an open assignment on this document." />
+            </div>
+            <span v-else class="text-sm text-gray-500">(none)</span>
           </DescriptionListDetails>
         </DescriptionListItem>
         <DescriptionListItem term="Title" :spacing="spacing">
@@ -110,21 +111,23 @@
             </div>
           </DescriptionListDetails>
         </DescriptionListItem>
-        <DescriptionListItem term="Pages" :spacing="spacing">
+        <DescriptionListItem term="RFC Number" :spacing="spacing">
           <DescriptionListDetails>
             <PatchRfcToBeField
-              fieldName="pages"
-              :is-read-only="false"
+              fieldName="rfcNumber"
+              :is-read-only="props.isReadOnly"
               :ui-mode="{
                 type: 'textbox',
-                placeholder: '# of pages',
                 isNumber: true,
                 rows: 1,
-                initialValue: rfcToBe.pages?.toString()
+                placeholder: 'RFC #',
+                initialValue: rfcToBe.rfcNumber?.toString()
               }"
               :draft-name="rfcToBe.name ?? ''"
               :on-success="props.refresh">
-              {{ rfcToBe.pages?.toString() }}
+              <div class="font-mono">
+                {{ rfcToBe.rfcNumber || '(none)' }}
+              </div>
             </PatchRfcToBeField>
           </DescriptionListDetails>
         </DescriptionListItem>
@@ -147,12 +150,22 @@
             </PatchRfcToBeField>
           </DescriptionListDetails>
         </DescriptionListItem>
-        <DescriptionListItem term="Document Shepherd" :spacing="spacing">
+        <DescriptionListItem term="Pages" :spacing="spacing">
           <DescriptionListDetails>
-            <PersonSearchField
-              :person="rfcToBe.shepherd"
-              :is-read-only="props.isReadOnly"
-              :on-save="(id) => patchPerson('shepherdId', id)" />
+            <PatchRfcToBeField
+              fieldName="pages"
+              :is-read-only="false"
+              :ui-mode="{
+                type: 'textbox',
+                placeholder: '# of pages',
+                isNumber: true,
+                rows: 1,
+                initialValue: rfcToBe.pages?.toString()
+              }"
+              :draft-name="rfcToBe.name ?? ''"
+              :on-success="props.refresh">
+              {{ rfcToBe.pages?.toString() }}
+            </PatchRfcToBeField>
           </DescriptionListDetails>
         </DescriptionListItem>
         <DescriptionListItem term="IESG Contact" :spacing="spacing">
@@ -161,6 +174,22 @@
               :person="rfcToBe.iesgContact"
               :is-read-only="props.isReadOnly"
               :on-save="(id) => patchPerson('iesgContactId', id)" />
+          </DescriptionListDetails>
+        </DescriptionListItem>
+        <DescriptionListItem term="Document Shepherd" :spacing="spacing">
+          <DescriptionListDetails>
+            <PersonSearchField
+              :person="rfcToBe.shepherd"
+              :is-read-only="props.isReadOnly"
+              :on-save="(id) => patchPerson('shepherdId', id)" />
+          </DescriptionListDetails>
+        </DescriptionListItem>
+        <DescriptionListItem term="Stream Manager" :spacing="spacing">
+          <DescriptionListDetails>
+            <PersonSearchField
+              :person="rfcToBe.streamManager"
+              :is-read-only="props.isReadOnly"
+              :on-save="(id) => patchPerson('streamManagerId', id)" />
           </DescriptionListDetails>
         </DescriptionListItem>
         <DescriptionListItem term="Stream" :spacing="spacing">
@@ -181,12 +210,20 @@
             </PatchRfcToBeField>
           </DescriptionListDetails>
         </DescriptionListItem>
-        <DescriptionListItem term="Stream Manager" :spacing="spacing">
+        <DescriptionListItem term="Boilerplate" :spacing="spacing">
           <DescriptionListDetails>
-            <PersonSearchField
-              :person="rfcToBe.streamManager"
+            <PatchRfcToBeField
+              fieldName="boilerplateSlug"
               :is-read-only="props.isReadOnly"
-              :on-save="(id) => patchPerson('streamManagerId', id)" />
+              :ui-mode="{
+                type: 'select',
+                options: loadBoilerplates,
+                initialValue: rfcToBe.boilerplate?.slug
+              }"
+              :draft-name="rfcToBe.name ?? ''"
+              :on-success="props.refresh">
+              {{ rfcToBe.boilerplate?.name ?? rfcToBe.boilerplate?.slug }}
+            </PatchRfcToBeField>
           </DescriptionListDetails>
         </DescriptionListItem>
         <DescriptionListItem term="Submitted Format" :spacing="spacing">
@@ -205,20 +242,27 @@
             </PatchRfcToBeField>
           </DescriptionListDetails>
         </DescriptionListItem>
-        <DescriptionListItem term="Boilerplate" :spacing="spacing">
+        <DescriptionListItem term="Subseries" :spacing="spacing">
           <DescriptionListDetails>
-            <PatchRfcToBeField
-              fieldName="boilerplateSlug"
-              :is-read-only="props.isReadOnly"
-              :ui-mode="{
-                type: 'select',
-                options: loadBoilerplates,
-                initialValue: rfcToBe.boilerplate?.slug
-              }"
-              :draft-name="rfcToBe.name ?? ''"
-              :on-success="props.refresh">
-              {{ rfcToBe.boilerplate?.name ?? rfcToBe.boilerplate?.slug }}
-            </PatchRfcToBeField>
+            <template v-if="rfcToBe.subseries && rfcToBe.subseries.length > 0">
+              <div v-for="(sub, idx) in rfcToBe.subseries" :key="idx">
+                <EditSubseries
+                  :id="rfcToBe.id"
+                  :initial-subseries="sub"
+                  :on-success="() => props.refresh?.()">
+                  {{ sub.displayName
+                  }}<template v-if="idx < rfcToBe.subseries.length - 1">, </template>
+                </EditSubseries>
+              </div>
+            </template>
+            <template v-else>
+              <EditSubseries
+                :id="rfcToBe.id"
+                :initial-subseries="null"
+                :on-success="() => props.refresh?.()">
+                (none)
+              </EditSubseries>
+            </template>
           </DescriptionListDetails>
         </DescriptionListItem>
         <DescriptionListItem term="Status" :spacing="spacing">
@@ -252,88 +296,6 @@
             </PatchRfcToBeField>
           </DescriptionListDetails>
         </DescriptionListItem>
-        <DescriptionListItem term="Subseries" :spacing="spacing">
-          <DescriptionListDetails>
-            <template v-if="rfcToBe.subseries && rfcToBe.subseries.length > 0">
-              <div v-for="(sub, idx) in rfcToBe.subseries" :key="idx">
-                <EditSubseries
-                  :id="rfcToBe.id"
-                  :initial-subseries="sub"
-                  :on-success="() => props.refresh?.()">
-                  {{ sub.displayName }}<span v-if="idx < rfcToBe.subseries.length - 1">, </span>
-                </EditSubseries>
-              </div>
-            </template>
-            <template v-else>
-              <EditSubseries
-                :id="rfcToBe.id"
-                :initial-subseries="null"
-                :on-success="() => props.refresh?.()">
-                (none)
-              </EditSubseries>
-            </template>
-          </DescriptionListDetails>
-        </DescriptionListItem>
-        <DescriptionListItem term="Additional Emails" :spacing="spacing">
-          <DescriptionListDetails>
-            <div
-              v-if="!isEditingAdditionalEmails"
-              class="w-full flex flex-row items-center h-full mx-0 text-sm font-medium">
-              <div v-if="additionalEmails && additionalEmails.length > 0" class="w-full">
-                <div v-for="email in additionalEmails" :key="email.id">
-                  {{ email.email }}
-                </div>
-              </div>
-              <div v-else class="flex-1 text-gray-500">(none)</div>
-              <div v-if="!props.isReadOnly">
-                <button
-                  @click="isEditingAdditionalEmails = true"
-                  :class="[classForBtnType.outline, 'px-2 py-1']">
-                  <Icon name="uil:pen" />
-                </button>
-              </div>
-            </div>
-            <div v-else class="w-full flex flex-col gap-2">
-              <div v-if="additionalEmails && additionalEmails.length > 0" class="space-y-1">
-                <div
-                  v-for="email in additionalEmails"
-                  :key="email.id"
-                  class="flex items-center justify-between text-sm">
-                  <span>{{ email.email }}</span>
-                  <button
-                    v-if="email.id"
-                    @click="removeEmail(email.id)"
-                    class="text-red-600 hover:text-red-800 px-2 py-1">
-                    <Icon name="uil:trash" />
-                  </button>
-                </div>
-              </div>
-              <div v-else class="text-sm text-gray-500">(none)</div>
-              <div class="flex gap-2">
-                <input
-                  v-model="newEmail"
-                  type="email"
-                  placeholder="email@example.com"
-                  class="flex-1 px-3 py-1 text-sm border rounded"
-                  ref="newEmailInput"
-                  @keyup.enter="addEmail" />
-                <button
-                  @click="addEmail"
-                  :disabled="!newEmail"
-                  class="px-3 py-1 text-sm bg-blue-600 text-white rounded disabled:bg-gray-300">
-                  Add
-                </button>
-              </div>
-              <div class="flex justify-end">
-                <button
-                  @click="isEditingAdditionalEmails = false"
-                  class="text-xs text-gray-500 hover:text-gray-700 underline">
-                  Done
-                </button>
-              </div>
-            </div>
-          </DescriptionListDetails>
-        </DescriptionListItem>
         <DescriptionListItem term="Consensus" :spacing="spacing">
           <DescriptionListDetails>
             <PatchRfcToBeField
@@ -365,12 +327,13 @@
                 <span v-for="(doc, idx) in obsoletes" :key="doc.id">
                   <NuxtLink :to="relatedDocHref(doc)" class="text-blue-600 hover:underline">
                     RFC {{ doc.targetRfcNumber }} </NuxtLink
-                  ><span v-if="idx < obsoletes.length - 1">, </span>
+                  ><template v-if="idx < obsoletes.length - 1">, </template>
                 </span>
               </div>
               <div v-else class="flex-1 text-gray-500">(none)</div>
               <div>
                 <button
+                  type="button"
                   @click="isEditingObsoletes = true"
                   :class="[classForBtnType.outline, 'px-2 py-1']">
                   <Icon name="uil:pen" />
@@ -387,6 +350,7 @@
                     RFC {{ doc.targetRfcNumber }}
                   </NuxtLink>
                   <button
+                    type="button"
                     v-if="doc.id"
                     @click="removeRelatedDocument(doc.id)"
                     class="text-red-600 hover:text-red-800 px-2 py-1">
@@ -404,6 +368,7 @@
                   ref="newObsoletesInput"
                   @keyup.enter="addRelatedDocument(newObsoletesRfc, 'obs')" />
                 <button
+                  type="button"
                   @click="addRelatedDocument(newObsoletesRfc, 'obs')"
                   :disabled="!newObsoletesRfc"
                   class="px-3 py-1 text-sm bg-blue-600 text-white rounded disabled:bg-gray-300">
@@ -412,6 +377,7 @@
               </div>
               <div class="flex justify-end">
                 <button
+                  type="button"
                   @click="isEditingObsoletes = false"
                   class="text-xs text-gray-500 hover:text-gray-700 underline">
                   Done
@@ -429,12 +395,13 @@
                 <span v-for="(doc, idx) in updates" :key="doc.id">
                   <NuxtLink :to="relatedDocHref(doc)" class="text-blue-600 hover:underline">
                     RFC {{ doc.targetRfcNumber }} </NuxtLink
-                  ><span v-if="idx < updates.length - 1">, </span>
+                  ><template v-if="idx < updates.length - 1">, </template>
                 </span>
               </div>
               <div v-else class="flex-1 text-gray-500">(none)</div>
               <div>
                 <button
+                  type="button"
                   @click="isEditingUpdates = true"
                   :class="[classForBtnType.outline, 'px-2 py-1']">
                   <Icon name="uil:pen" />
@@ -451,6 +418,7 @@
                     RFC {{ doc.targetRfcNumber }}
                   </NuxtLink>
                   <button
+                    type="button"
                     v-if="doc.id"
                     @click="removeRelatedDocument(doc.id)"
                     class="text-red-600 hover:text-red-800 px-2 py-1">
@@ -468,6 +436,7 @@
                   ref="newUpdatesInput"
                   @keyup.enter="addRelatedDocument(newUpdatesRfc, 'updates')" />
                 <button
+                  type="button"
                   @click="addRelatedDocument(newUpdatesRfc, 'updates')"
                   :disabled="!newUpdatesRfc"
                   class="px-3 py-1 text-sm bg-blue-600 text-white rounded disabled:bg-gray-300">
@@ -476,6 +445,7 @@
               </div>
               <div class="flex justify-end">
                 <button
+                  type="button"
                   @click="isEditingUpdates = false"
                   class="text-xs text-gray-500 hover:text-gray-700 underline">
                   Done
@@ -494,7 +464,7 @@
                       ? `RFC ${doc.targetRfcNumber}`
                       : doc.targetDraftName
                   }} </NuxtLink
-                ><span v-if="idx < obsoletedBy.length - 1">, </span>
+                ><template v-if="idx < obsoletedBy.length - 1">, </template>
               </span>
             </div>
             <div v-else class="text-sm text-gray-500">(none)</div>
@@ -510,7 +480,7 @@
                       ? `RFC ${doc.targetRfcNumber}`
                       : doc.targetDraftName
                   }} </NuxtLink
-                ><span v-if="idx < updatedBy.length - 1">, </span>
+                ><template v-if="idx < updatedBy.length - 1">, </template>
               </span>
             </div>
             <div v-else class="text-sm text-gray-500">(none)</div>
@@ -574,6 +544,90 @@
             </PatchRfcToBeField>
           </DescriptionListDetails>
         </DescriptionListItem>
+        <DescriptionListItem term="Additional Emails" :spacing="spacing">
+          <DescriptionListDetails>
+            <div
+              v-if="!isEditingAdditionalEmails"
+              class="w-full flex flex-row items-center h-full mx-0 text-sm font-medium">
+              <div v-if="additionalEmails && additionalEmails.length > 0" class="w-full">
+                <div v-for="email in additionalEmails" :key="email.id">
+                  {{ email.email }}
+                </div>
+              </div>
+              <div v-else class="flex-1 text-gray-500">(none)</div>
+              <div v-if="!props.isReadOnly">
+                <button
+                  type="button"
+                  @click="isEditingAdditionalEmails = true"
+                  :class="[classForBtnType.outline, 'px-2 py-1']">
+                  <Icon name="uil:pen" />
+                </button>
+              </div>
+            </div>
+            <div v-else class="w-full flex flex-col gap-2">
+              <div v-if="additionalEmails && additionalEmails.length > 0" class="space-y-1">
+                <div
+                  v-for="email in additionalEmails"
+                  :key="email.id"
+                  class="flex items-center justify-between text-sm">
+                  <span>{{ email.email }}</span>
+                  <button
+                    type="button"
+                    v-if="email.id"
+                    @click="removeEmail(email.id)"
+                    class="text-red-600 hover:text-red-800 px-2 py-1">
+                    <Icon name="uil:trash" />
+                  </button>
+                </div>
+              </div>
+              <div v-else class="text-sm text-gray-500">(none)</div>
+              <div class="flex gap-2">
+                <input
+                  v-model="newEmail"
+                  type="email"
+                  placeholder="email@example.com"
+                  class="flex-1 px-3 py-1 text-sm border rounded"
+                  ref="newEmailInput"
+                  @keyup.enter="addEmail" />
+                <button
+                  type="button"
+                  @click="addEmail"
+                  :disabled="!newEmail"
+                  class="px-3 py-1 text-sm bg-blue-600 text-white rounded disabled:bg-gray-300">
+                  Add
+                </button>
+              </div>
+              <div class="flex justify-end">
+                <button
+                  type="button"
+                  @click="isEditingAdditionalEmails = false"
+                  class="text-xs text-gray-500 hover:text-gray-700 underline">
+                  Done
+                </button>
+              </div>
+            </div>
+          </DescriptionListDetails>
+        </DescriptionListItem>
+        <DescriptionListItem term="Keywords" :spacing="spacing">
+          <DescriptionListDetails>
+            <PatchRfcToBeField
+              fieldName="keywords"
+              :is-read-only="false"
+              :ui-mode="{
+                type: 'textbox',
+                rows: 1,
+                placeholder: 'e.g., keyword1, keyword2',
+                initialValue: rfcToBe.keywords
+              }"
+              :draft-name="rfcToBe.name ?? ''"
+              :on-success="props.refresh">
+              <div class="font-mono">
+                <span v-if="rfcToBe.keywords">{{ rfcToBe.keywords }}</span>
+                <span v-else>(none)</span>
+              </div>
+            </PatchRfcToBeField>
+          </DescriptionListDetails>
+        </DescriptionListItem>
         <DescriptionListItem term="External Deadline" :spacing="spacing">
           <DescriptionListDetails>
             <PatchRfcToBeField
@@ -597,23 +651,26 @@
             </PatchRfcToBeField>
           </DescriptionListDetails>
         </DescriptionListItem>
-        <DescriptionListItem term="Keywords" :spacing="spacing">
+        <DescriptionListItem term="Internal Goal" :spacing="spacing">
           <DescriptionListDetails>
             <PatchRfcToBeField
-              fieldName="keywords"
-              :is-read-only="false"
+              fieldName="internalGoal"
+              :is-read-only="props.isReadOnly"
               :ui-mode="{
-                type: 'textbox',
-                rows: 1,
-                placeholder: 'e.g., keyword1, keyword2',
-                initialValue: rfcToBe.keywords
+                type: 'date',
+                initialValue: rfcToBe.internalGoal
+                  ? jsDateToInputTypeDate(rfcToBe.internalGoal)
+                  : undefined
               }"
               :draft-name="rfcToBe.name ?? ''"
               :on-success="props.refresh">
-              <div class="font-mono">
-                <span v-if="rfcToBe.keywords">{{ rfcToBe.keywords }}</span>
-                <span v-else>(none)</span>
-              </div>
+              <span>{{
+                rfcToBe.internalGoal
+                  ? DateTime.fromJSDate(rfcToBe.internalGoal, { zone: 'utc' }).toLocaleString(
+                      DateTime.DATE_FULL
+                    )
+                  : '(none)'
+              }}</span>
             </PatchRfcToBeField>
           </DescriptionListDetails>
         </DescriptionListItem>
