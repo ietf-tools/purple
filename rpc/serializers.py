@@ -2855,7 +2855,7 @@ class PublicQueueItemSerializer(QueueItemSerializer):
     )
     references = serializers.SerializerMethodField()
     group_name = serializers.SerializerMethodField()
-    rev = serializers.CharField(source="draft.rev", read_only=True, allow_null=True)
+    rev = serializers.CharField(read_only=True)
     stream_name = serializers.SlugRelatedField(
         source="stream", slug_field="name", read_only=True
     )

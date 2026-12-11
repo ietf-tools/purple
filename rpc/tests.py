@@ -1293,6 +1293,18 @@ class PublicClusterConsistencyTests(TestCase):
         RfcToBeBlockingReason.objects.create(rfc_to_be=rfc, reason=reason)
         self.assertTrue(is_blocked())
 
+    def test_queue_rev_is_the_rfctobe_revision(self):
+        from rpc.api import PublicQueueList
+        from rpc.serializers import PublicQueueItemSerializer
+
+        rfc = RfcToBeFactory(
+            disposition=DispositionNameFactory(slug="in_progress"),
+            draft__rev="22",
+            rev="23",
+        )
+        item = PublicQueueList.queryset.all().get(pk=rfc.pk)
+        self.assertEqual(PublicQueueItemSerializer(item).data["rev"], "23")
+
     def test_queue_shows_cluster_without_context(self):
         from rpc.serializers import PublicQueueItemSerializer
 
@@ -2326,6 +2338,32 @@ class IntakeMailTemplateTests(TestCase):
         self.assertNotIn("reported errata", body)
         # The item before them is followed by the usual two blank lines.
         self.assertIn("related to these comments.\n\n\nx)  Would you like", body)
+
+
+@patch("datatracker.models.Document._fetch", return_value=None)
+@patch(
+    "datatracker.models.DatatrackerPerson.email",
+    new=property(lambda person: f"{person.datatracker_id}@example.org"),
+)
+class PublicationMailTemplateTests(TestCase):
+    def setUp(self):
+        self.client.force_login(
+            get_user_model().objects.create_user(username="pub-mail-user", name="Pub")
+        )
+
+    def announcement_body(self, rfc_to_be):
+        resp = self.client.get(f"/api/rpc/mailtemplate/{rfc_to_be.pk}/")
+        self.assertEqual(resp.status_code, 200, resp.content)
+        return next(
+            t["template"]["body"]
+            for t in resp.json()
+            if t["template"]["msgtype"] == "publication"
+        )
+
+    def test_id_tag_uses_the_rfctobe_revision(self, *_):
+        rfc_to_be = RfcToBeFactory(draft__rev="22", rev="23")
+        body = self.announcement_body(rfc_to_be)
+        self.assertIn(f"I-D Tag:    {rfc_to_be.draft.name}-23", body)
 
 
 class RfcListTests(SimpleTestCase):
