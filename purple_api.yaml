@@ -6139,7 +6139,6 @@ components:
         rev:
           type: string
           readOnly: true
-          nullable: true
         final_review_started_at:
           type: string
           format: date-time

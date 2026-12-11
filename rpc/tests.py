@@ -1292,6 +1292,18 @@ class PublicClusterConsistencyTests(TestCase):
         RfcToBeBlockingReason.objects.create(rfc_to_be=rfc, reason=reason)
         self.assertTrue(is_blocked())
 
+    def test_queue_rev_is_the_rfctobe_revision(self):
+        from rpc.api import PublicQueueList
+        from rpc.serializers import PublicQueueItemSerializer
+
+        rfc = RfcToBeFactory(
+            disposition=DispositionNameFactory(slug="in_progress"),
+            draft__rev="22",
+            rev="23",
+        )
+        item = PublicQueueList.queryset.all().get(pk=rfc.pk)
+        self.assertEqual(PublicQueueItemSerializer(item).data["rev"], "23")
+
     def test_queue_shows_cluster_without_context(self):
         from rpc.serializers import PublicQueueItemSerializer
 
