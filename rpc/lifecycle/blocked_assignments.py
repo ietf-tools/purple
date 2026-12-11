@@ -12,6 +12,7 @@ from ..models import (
     Notification,
     RfcToBe,
     RfcToBeBlockingReason,
+    RpcProcessingPeriod,
     RpcRelatedDocument,
     RpcRole,
 )
@@ -268,6 +269,7 @@ def _sync_block_reasons(rfc: RfcToBe, reasons: set[str]) -> bool:
     """Resolve stored reasons that no longer apply and store new ones.
 
     A manual hold is left alone; only apply_manual_unblock resolves it.
+    RPC processing ends when the last final review reason is resolved.
     """
     active = RfcToBeBlockingReason.objects.filter(
         rfc_to_be=rfc, resolved__isnull=True
@@ -281,6 +283,11 @@ def _sync_block_reasons(rfc: RfcToBe, reasons: set[str]) -> bool:
     for reason_slug in new:
         RfcToBeBlockingReason.objects.create(
             rfc_to_be=rfc, reason_id=reason_slug, comment="", since_when=now
+        )
+    final_review = BlockingReason.FINAL_REVIEW_SLUGS
+    if stale & final_review and not reasons & final_review:
+        RpcProcessingPeriod.objects.filter(rfc_to_be=rfc, ended__isnull=True).update(
+            ended=now
         )
     if stale or new:
         logger.info(

@@ -32,6 +32,7 @@ from rpc.models import (
     RfcToBeBlockingReason,
     RpcDocumentComment,
     RpcPerson,
+    RpcProcessingPeriod,
     RpcRelatedDocument,
     RpcRole,
 )
@@ -59,6 +60,7 @@ from .factories import (
     UnusableRfcNumberFactory,
 )
 from .lifecycle.blocked_assignments import (
+    _sync_block_reasons,
     apply_blocked_assignment_for_rfc,
     apply_manual_block,
     apply_manual_unblock,
@@ -2476,3 +2478,98 @@ class WithdrawDocumentTests(TestCase):
                 rfc_to_be=self.rfc, resolved__isnull=True
             ).exists()
         )
+
+
+class RpcProcessingTests(TestCase):
+    def setUp(self):
+        self.client.force_login(
+            get_user_model().objects.create_user(
+                username="rpc-processing-user", password="pw", name="Processing User"
+            )
+        )
+        self.rfc = RfcToBeFactory(draft__name="draft-test-rpc-processing")
+        self.url = f"/api/rpc/documents/{self.rfc.draft.name}/rpc_processing/"
+
+    def start_final_review(self):
+        AssignmentFactory(
+            rfc_to_be=self.rfc, role=RpcRoleFactory(slug="final_review_editor")
+        )
+
+    def block(self, slug=BlockingReason.FINAL_APPROVAL_PENDING):
+        reason, _ = BlockingReason.objects.get_or_create(
+            slug=slug, defaults={"name": slug}
+        )
+        return RfcToBeBlockingReason.objects.create(rfc_to_be=self.rfc, reason=reason)
+
+    def annotated(self):
+        return RfcToBe.objects.with_final_review_state().get(pk=self.rfc.pk)
+
+    def test_start_requires_final_review(self):
+        resp = self.client.post(self.url)
+        self.assertEqual(resp.status_code, 400, resp.content)
+        self.assertFalse(RpcProcessingPeriod.objects.exists())
+
+    def test_start_requires_block(self):
+        self.start_final_review()
+        resp = self.client.post(self.url)
+        self.assertEqual(resp.status_code, 400, resp.content)
+        self.assertFalse(RpcProcessingPeriod.objects.exists())
+
+    def test_start_requires_final_review_block(self):
+        self.start_final_review()
+        self.block(BlockingReason.MANUAL_HOLD)
+        resp = self.client.post(self.url)
+        self.assertEqual(resp.status_code, 400, resp.content)
+        self.assertFalse(RpcProcessingPeriod.objects.exists())
+
+    def test_final_review_reasons_resolved_ends_processing(self):
+        self.start_final_review()
+        approval = self.block()
+        refqueue = self.block(BlockingReason.REFQUEUE_PUBLISH_INCOMPLETE)
+        period = RpcProcessingPeriod.objects.create(rfc_to_be=self.rfc)
+
+        _sync_block_reasons(self.rfc, {BlockingReason.REFQUEUE_PUBLISH_INCOMPLETE})
+
+        approval.refresh_from_db()
+        refqueue.refresh_from_db()
+        period.refresh_from_db()
+        self.assertEqual(period.ended, approval.resolved)
+        self.assertIsNone(refqueue.resolved)
+
+    def test_final_review_reason_left_keeps_processing(self):
+        self.start_final_review()
+        self.block()
+        self.block(BlockingReason.ACTION_HOLDER_ACTIVE)
+        period = RpcProcessingPeriod.objects.create(rfc_to_be=self.rfc)
+
+        _sync_block_reasons(self.rfc, {BlockingReason.ACTION_HOLDER_ACTIVE})
+
+        period.refresh_from_db()
+        self.assertIsNone(period.ended)
+
+    def test_start_and_stop(self):
+        self.start_final_review()
+        self.block()
+        self.assertTrue(self.annotated().in_final_review)
+        self.assertFalse(self.annotated().rpc_processing)
+
+        resp = self.client.post(self.url)
+        self.assertEqual(resp.status_code, 204, resp.content)
+        self.assertTrue(self.annotated().rpc_processing)
+
+        resp = self.client.post(self.url)
+        self.assertEqual(resp.status_code, 204, resp.content)
+        self.assertEqual(
+            RpcProcessingPeriod.objects.filter(rfc_to_be=self.rfc).count(), 1
+        )
+
+        resp = self.client.delete(self.url)
+        self.assertEqual(resp.status_code, 204, resp.content)
+        self.assertFalse(self.annotated().rpc_processing)
+        period = RpcProcessingPeriod.objects.get(rfc_to_be=self.rfc)
+        self.assertIsNotNone(period.ended)
+
+    def test_stop_without_open_period(self):
+        resp = self.client.delete(self.url)
+        self.assertEqual(resp.status_code, 204, resp.content)
+        self.assertFalse(RpcProcessingPeriod.objects.exists())
