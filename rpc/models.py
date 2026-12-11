@@ -644,6 +644,8 @@ class BlockingReason(Name):
     TOOLS_ISSUE = "tools_issue"
     MANUAL_HOLD = "manual_hold"
 
+    FINAL_REVIEW_SLUGS = frozenset({FINAL_APPROVAL_PENDING, ACTION_HOLDER_ACTIVE})
+
 
 class RfcToBeBlockingReason(models.Model):
     """Tracks blocking reasons for RfcToBe instances"""

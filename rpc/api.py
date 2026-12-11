@@ -76,6 +76,7 @@ from .models import (
     AdditionalEmail,
     ApprovalLogMessage,
     Assignment,
+    BlockingReason,
     Capability,
     Cluster,
     ClusterMember,
@@ -1707,8 +1708,11 @@ class RfcToBeViewSet(viewsets.ModelViewSet):
         if request.method == "POST":
             if not rfctobe.in_final_review:
                 raise serializers.ValidationError("Document is not in final review")
-            if not rfctobe.blocking_reasons:
-                raise serializers.ValidationError("Document is not blocked")
+            open_slugs = {br.reason_id for br in rfctobe.blocking_reasons}
+            if not open_slugs & BlockingReason.FINAL_REVIEW_SLUGS:
+                raise serializers.ValidationError(
+                    "Document has no pending final approval or action holder"
+                )
             RpcProcessingPeriod.objects.get_or_create(rfc_to_be=rfctobe, ended=None)
         else:
             RpcProcessingPeriod.objects.filter(

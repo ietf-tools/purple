@@ -6,7 +6,7 @@
 
     <div class="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
       <BaseCard
-        v-if="rfcToBe?.inFinalReview && (rfcToBe.isBlocked || rfcToBe.rpcProcessing)"
+        v-if="rfcToBe?.inFinalReview && (hasFinalReviewBlock || rfcToBe.rpcProcessing)"
         class="mt-6">
         <HeadlessSwitchGroup as="div" class="flex items-center gap-4">
           <HeadlessSwitch
@@ -110,6 +110,15 @@ const {
   `approval-log-${draftName.value}`,
   () => api.documentsApprovalLogsList({ draftName: draftName.value }),
   { server: false, lazy: true }
+)
+
+const finalReviewBlockSlugs = ['final_approval_pending', 'actionholder_active']
+
+const hasFinalReviewBlock = computed(
+  () =>
+    rfcToBe.value?.blockingReasons?.some(
+      (br) => br.resolved == null && finalReviewBlockSlugs.includes(br.reason?.slug ?? '')
+    ) ?? false
 )
 
 const rpcProcessingSaving = ref(false)
