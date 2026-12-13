@@ -943,6 +943,7 @@ class QueueList(ListAPIView):
         RfcToBe.objects.in_queue()
         .with_enqueued_at()
         .with_final_review_started_at()
+        .with_refs_received_at()
         .select_related("draft")
         .prefetch_related("labels")
         .with_cluster()
