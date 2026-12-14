@@ -621,6 +621,7 @@ class BlockingReason(Name):
     LABEL_EXTREF_HOLD = "label_extref_hold"
     LABEL_AUTHOR_INPUT_REQUIRED = "label_author_input_required"
     LABEL_IANA_HOLD = "label_iana_hold"
+    LABEL_NEW_VERSION_PENDING = "label_new_version_pending"
     REFERENCE_NOT_RECEIVED = "ref_not_received"
     REFERENCE_NOT_RECEIVED_2G = "ref_not_received_2g"
     REFERENCE_NOT_RECEIVED_3G = "ref_not_received_3g"

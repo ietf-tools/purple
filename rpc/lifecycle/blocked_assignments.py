@@ -125,6 +125,14 @@ def _has_reference(rfc: RfcToBe, *relationships: str) -> bool:
     ).exists()
 
 
+def _iana_hold(rfc: RfcToBe) -> bool:
+    """Return whether IANA actions hold the document, by label or IANA status."""
+    return (
+        _has_label(rfc, "iana-hold")
+        or rfc.iana_status == RfcToBe.IanaStatus.NOT_COMPLETED
+    )
+
+
 def _always_reasons(rfc: RfcToBe) -> set[str]:
     """Collect reasons that block whether or not a stage is active."""
     reasons: set[str] = set()
@@ -134,6 +142,8 @@ def _always_reasons(rfc: RfcToBe) -> set[str]:
         reasons.add(BlockingReason.LABEL_STREAM_HOLD)
     if _has_label(rfc, "tools-issue"):
         reasons.add(BlockingReason.TOOLS_ISSUE)
+    if _has_label(rfc, "new-version-pending"):
+        reasons.add(BlockingReason.LABEL_NEW_VERSION_PENDING)
     if _has_reference(rfc, DocRelationshipName.NOT_RECEIVED_RELATIONSHIP_SLUG):
         reasons.add(BlockingReason.REFERENCE_NOT_RECEIVED)
     if rfc.actionholder_set.active().exists():
@@ -151,7 +161,7 @@ def _always_reasons(rfc: RfcToBe) -> set[str]:
 
 def _second_edit_reasons(rfc: RfcToBe) -> set[str]:
     reasons: set[str] = set()
-    if _has_label(rfc, "iana-hold"):
+    if _iana_hold(rfc):
         reasons.add(BlockingReason.LABEL_IANA_HOLD)
     # any document this draft normatively references has not completed first edit
     for ref in rfc.rpcrelateddocument_set.filter(relationship="refqueue"):
@@ -185,7 +195,7 @@ def _final_review_reasons(rfc: RfcToBe) -> set[str]:
 
 def _publish_reasons(rfc: RfcToBe) -> set[str]:
     reasons: set[str] = set()
-    if _has_label(rfc, "iana-hold"):
+    if _iana_hold(rfc):
         reasons.add(BlockingReason.LABEL_IANA_HOLD)
     if rfc.finalapproval_set.active().exists():
         reasons.add(BlockingReason.FINAL_APPROVAL_PENDING)

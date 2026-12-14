@@ -400,8 +400,7 @@ class BlockedDispositionTests(TestCase):
         rfc = RfcToBeFactory(
             disposition=DispositionNameFactory(slug=disposition_slug),
         )
-        # The two conditions gate 1 needs: an active formatting assignment, and
-        # somebody still holding an action.
+        # An active formatting assignment, and somebody still holding an action.
         AssignmentFactory(
             rfc_to_be=rfc,
             role=RpcRoleFactory(slug="formatting"),
@@ -525,6 +524,40 @@ class BlockReasonSyncTests(TestCase):
         self.assertTrue(self.active_blocked_assignments())
 
 
+class IanaHoldTests(TestCase):
+    """IANA actions not completed hold the document once first edit is done."""
+
+    def setUp(self):
+        self.rfc = RfcToBeFactory(
+            disposition=DispositionNameFactory(slug="in_progress"),
+            iana_status=RfcToBe.IanaStatus.NOT_COMPLETED,
+        )
+        for slug in ("formatting", "ref_checker"):
+            AssignmentFactory(
+                rfc_to_be=self.rfc,
+                role=RpcRoleFactory(slug=slug),
+                state=Assignment.State.DONE,
+            )
+
+    def test_not_completed_does_not_block_first_edit(self):
+        AssignmentFactory(
+            rfc_to_be=self.rfc,
+            role=RpcRoleFactory(slug="first_editor"),
+            state=Assignment.State.IN_PROGRESS,
+        )
+
+        self.assertEqual(get_block_reasons(self.rfc), set())
+
+    def test_not_completed_blocks_after_first_edit(self):
+        AssignmentFactory(
+            rfc_to_be=self.rfc,
+            role=RpcRoleFactory(slug="first_editor"),
+            state=Assignment.State.DONE,
+        )
+
+        self.assertEqual(get_block_reasons(self.rfc), {BlockingReason.LABEL_IANA_HOLD})
+
+
 class FinalReviewBlockingTests(TestCase):
     """Unfinished final approvals block the final review stage."""
 
@@ -590,6 +623,13 @@ class FinalReviewBlockingTests(TestCase):
                 BlockingReason.LABEL_EXTREF_HOLD,
                 BlockingReason.REFERENCE_NOT_RECEIVED_2G,
             },
+        )
+
+    def test_new_version_pending_label_blocks(self):
+        self.rfc.labels.add(LabelFactory(slug="new-version-pending"))
+
+        self.assertEqual(
+            get_block_reasons(self.rfc), {BlockingReason.LABEL_NEW_VERSION_PENDING}
         )
 
     def test_finished_final_approval_does_not_block(self):
