@@ -6,6 +6,7 @@ from django.test import TestCase
 from django.utils import timezone
 from rest_framework import serializers
 
+from datatracker.factories import DocumentFactory
 from rpc.factories import (
     AssignmentFactory,
     DispositionNameFactory,
@@ -20,9 +21,11 @@ from rpc.factories import (
 from rpc.models import (
     Assignment,
     BlockingReason,
+    DocRelationshipName,
     PublicationAttempt,
     RfcToBe,
     RfcToBeBlockingReason,
+    RpcRelatedDocument,
 )
 
 from .activities import (
@@ -566,6 +569,26 @@ class FinalReviewBlockingTests(TestCase):
                 BlockingReason.FINAL_APPROVAL_PENDING,
                 BlockingReason.ACTION_HOLDER_ACTIVE,
                 BlockingReason.TOOLS_ISSUE,
+            },
+        )
+
+    def test_extref_hold_and_missing_2g_reference_block_after_formatting(self):
+        self.rfc.labels.add(LabelFactory(slug="extref-hold"))
+        relationship, _ = DocRelationshipName.objects.get_or_create(
+            slug=DocRelationshipName.NOT_RECEIVED_2G_RELATIONSHIP_SLUG,
+            defaults={"name": "not received 2g", "desc": ""},
+        )
+        RpcRelatedDocument.objects.create(
+            source=self.rfc,
+            relationship=relationship,
+            target_document=DocumentFactory(pages=1),
+        )
+
+        self.assertEqual(
+            get_block_reasons(self.rfc),
+            {
+                BlockingReason.LABEL_EXTREF_HOLD,
+                BlockingReason.REFERENCE_NOT_RECEIVED_2G,
             },
         )
 
