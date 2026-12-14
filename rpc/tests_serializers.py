@@ -212,6 +212,21 @@ class IsBlockedTests(TestCase):
                     self.assertFalse(self._is_blocked(serializer_class, prefetched))
 
 
+class InitialRevTests(TestCase):
+    def test_initial_rev_survives_rev_change(self):
+        rfc = RfcToBeFactory(rev="15")
+        rfc.rev = "17"
+        rfc.save()
+        for annotated in (True, False):
+            with self.subTest(annotated=annotated):
+                qs = RfcToBe.objects.filter(pk=rfc.pk)
+                if annotated:
+                    qs = qs.with_initial_rev()
+                data = RfcToBeSerializer(qs.get()).data
+                self.assertEqual(data["rev"], "17")
+                self.assertEqual(data["initial_rev"], "15")
+
+
 class LabelHistoryDescriptionTests(TestCase):
     """Label add/remove in a doc's history renders the label's current text."""
 

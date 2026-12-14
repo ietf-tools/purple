@@ -1052,6 +1052,19 @@ class RfcToBeSerializer(serializers.ModelSerializer):
         required=False,
     )
     pub_owner = serializers.SerializerMethodField()
+    initial_rev = serializers.SerializerMethodField(
+        help_text="Revision of the draft when the document was added to the queue."
+    )
+
+    @extend_schema_field(serializers.CharField(allow_null=True))
+    def get_initial_rev(self, obj: RfcToBe) -> str | None:
+        if hasattr(obj, "initial_rev"):
+            return obj.initial_rev
+        return (
+            RfcToBe.objects.with_initial_rev()
+            .values_list("initial_rev", flat=True)
+            .get(pk=obj.pk)
+        )
 
     @extend_schema_field(serializers.CharField(allow_null=True))
     def get_pub_owner(self, obj: RfcToBe) -> str | None:
@@ -1135,6 +1148,7 @@ class RfcToBeSerializer(serializers.ModelSerializer):
             "stream_manager_id",
             "is_april_first_rfc",
             "rev",
+            "initial_rev",
         ]
         read_only_fields = ["id", "draft", "published_at"]
 
