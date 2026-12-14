@@ -66,6 +66,13 @@ def validate_ready_to_publish(rfctobe: RfcToBe):
             },
             code="rfctobe-bad-disposition",
         )
+    from rpc.serializers import _rfctobe_is_blocked  # circular import
+
+    if _rfctobe_is_blocked(rfctobe):
+        raise serializers.ValidationError(
+            {"non_field_errors": "document is blocked"},
+            code="rfctobe-blocked",
+        )
     if rfctobe.assignment_set.active().exclude(role_id="publisher").exists():
         raise serializers.ValidationError(
             {"non_field_errors": "document has open assignments other than publisher"},

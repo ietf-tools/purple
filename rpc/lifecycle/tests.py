@@ -43,6 +43,7 @@ from .publication import (
     choose_files,
     clear_publication_attempt,
     record_failed_publication_attempt,
+    validate_ready_to_publish,
 )
 from .repo import Repository
 
@@ -251,6 +252,40 @@ ALL_FILES = [
     {"type": "pdf", "path": "rfc10000.pdf"},
     {"type": "notprepped", "path": "rfc10000.notprepped.xml"},
 ]
+
+
+class ValidateReadyToPublishTests(TestCase):
+    def setUp(self):
+        self.rfc = RfcToBeFactory(rfc_number=9999, repository="ietf-tools/example")
+        AssignmentFactory(
+            rfc_to_be=self.rfc,
+            role=RpcRoleFactory(slug="publisher"),
+            state=Assignment.State.IN_PROGRESS,
+        )
+        FinalApprovalFactory(rfc_to_be=self.rfc, approved=timezone.now())
+
+    def _block(self):
+        return RfcToBeBlockingReason.objects.create(
+            rfc_to_be=self.rfc,
+            reason=BlockingReason.objects.get(slug=BlockingReason.LABEL_STREAM_HOLD),
+        )
+
+    def test_ready_document_passes(self):
+        validate_ready_to_publish(self.rfc)
+
+    def test_open_block_reason_refuses(self):
+        self._block()
+        with self.assertRaises(serializers.ValidationError) as ctx:
+            validate_ready_to_publish(self.rfc)
+        self.assertEqual(
+            ctx.exception.get_codes(), {"non_field_errors": "rfctobe-blocked"}
+        )
+
+    def test_resolved_block_reason_passes(self):
+        reason = self._block()
+        reason.resolved = timezone.now()
+        reason.save()
+        validate_ready_to_publish(self.rfc)
 
 
 class ChooseFilesTests(TestCase):
