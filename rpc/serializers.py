@@ -22,7 +22,7 @@ from datatracker.rpcapi import datatracker_api, with_rpcapi
 from datatracker.utils import build_datatracker_url
 from rpc.lifecycle.activities import pending_activities
 from rpc.lifecycle.blocked_assignments import (
-    has_open_reason,
+    has_open_blocking_reason,
     withdraw_assignments_for_rfc,
 )
 from rpc.lifecycle.final_approvals import requested_date_for
@@ -1584,7 +1584,7 @@ def _rfctobe_is_blocked(rfctobe: RfcToBe | None) -> bool:
     open_reasons = getattr(rfctobe, "blocking_reasons", None)
     if open_reasons is not None:
         return len(open_reasons) > 0
-    return has_open_reason(rfctobe)
+    return has_open_blocking_reason(rfctobe)
 
 
 class RpcRelatedDocumentSerializer(serializers.ModelSerializer):

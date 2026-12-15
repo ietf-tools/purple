@@ -59,10 +59,10 @@ from .factories import (
     UnusableRfcNumberFactory,
 )
 from .lifecycle.blocked_assignments import (
-    apply_blocked_assignment_for_rfc,
     apply_manual_block,
     apply_manual_unblock,
     get_block_reasons,
+    update_block_reasons,
 )
 from .lifecycle.final_approvals import (
     drop_pending_final_approvals_for_author,
@@ -796,7 +796,7 @@ class RefqueueBlockingTests(TestCase):
         RpcRelatedDocument.objects.create(
             source=source, relationship=self._refqueue(), target_rfctobe=target
         )
-        apply_blocked_assignment_for_rfc(source)
+        update_block_reasons(source)
         open_reasons = source.rfctobeblockingreason_set.filter(resolved__isnull=True)
         self.assertEqual(
             set(open_reasons.values_list("reason_id", flat=True)),
@@ -840,7 +840,7 @@ class RefqueueBlockingTests(TestCase):
         RpcRelatedDocument.objects.create(
             source=source, relationship=self._refqueue(), target_rfctobe=target
         )
-        apply_blocked_assignment_for_rfc(source)
+        update_block_reasons(source)
         self.assertTrue(
             source.rfctobeblockingreason_set.filter(resolved__isnull=True).exists()
         )
