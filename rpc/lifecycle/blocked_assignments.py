@@ -113,144 +113,140 @@ def _loop_ready_to_publish(loop: set[int]) -> bool:
     )
 
 
+def _has_label(rfc: RfcToBe, slug: str) -> bool:
+    return rfc.labels.filter(slug=slug).exists()
+
+
+def _has_reference(rfc: RfcToBe, *relationships: str) -> bool:
+    return rfc.rpcrelateddocument_set.filter(
+        relationship__slug__in=relationships
+    ).exists()
+
+
+def _iana_hold(rfc: RfcToBe) -> bool:
+    """Return whether IANA actions hold the document, by label or IANA status."""
+    return (
+        _has_label(rfc, "iana-hold")
+        or rfc.iana_status == RfcToBe.IanaStatus.NOT_COMPLETED
+    )
+
+
+def _always_reasons(rfc: RfcToBe) -> set[str]:
+    """Collect reasons that block whether or not a stage is active."""
+    reasons: set[str] = set()
+    if _has_label(rfc, "author-input-required"):
+        reasons.add(BlockingReason.LABEL_AUTHOR_INPUT_REQUIRED)
+    if _has_label(rfc, "stream-hold"):
+        reasons.add(BlockingReason.LABEL_STREAM_HOLD)
+    if _has_label(rfc, "tools-issue"):
+        reasons.add(BlockingReason.TOOLS_ISSUE)
+    if _has_label(rfc, "new-version-pending"):
+        reasons.add(BlockingReason.LABEL_NEW_VERSION_PENDING)
+    if _has_reference(rfc, DocRelationshipName.NOT_RECEIVED_RELATIONSHIP_SLUG):
+        reasons.add(BlockingReason.REFERENCE_NOT_RECEIVED)
+    if rfc.actionholder_set.active().exists():
+        reasons.add(BlockingReason.ACTION_HOLDER_ACTIVE)
+    if _has_label(rfc, "extref-hold"):
+        reasons.add(BlockingReason.LABEL_EXTREF_HOLD)
+    if _has_reference(rfc, DocRelationshipName.NOT_RECEIVED_2G_RELATIONSHIP_SLUG):
+        reasons.add(BlockingReason.REFERENCE_NOT_RECEIVED_2G)
+    elif _has_reference(rfc, DocRelationshipName.NOT_RECEIVED_3G_RELATIONSHIP_SLUG):
+        reasons.add(BlockingReason.REFERENCE_NOT_RECEIVED_3G)
+    elif _has_reference(rfc, DocRelationshipName.WITHDRAWNREF_RELATIONSHIP_SLUG):
+        reasons.add(BlockingReason.REFERENCE_NOT_RECEIVED)
+    return reasons
+
+
+def _second_edit_reasons(rfc: RfcToBe) -> set[str]:
+    reasons: set[str] = set()
+    if _iana_hold(rfc):
+        reasons.add(BlockingReason.LABEL_IANA_HOLD)
+    # any document this draft normatively references has not completed first edit
+    for ref in rfc.rpcrelateddocument_set.filter(relationship="refqueue"):
+        target = ref.target_rfctobe
+        if (
+            # Not in the queue, so not published.
+            target is None
+            or target.incomplete_activities().filter(slug="first_editor").exists()
+        ):
+            reasons.add(BlockingReason.REFQUEUE_FIRST_EDIT_INCOMPLETE)
+    return reasons
+
+
+def _final_review_reasons(rfc: RfcToBe) -> set[str]:
+    if rfc.finalapproval_set.active().exists():
+        return {BlockingReason.FINAL_APPROVAL_PENDING}
+    if rfc.finalapproval_set.exists():
+        # All approvals are in. Wait for any document this draft normatively
+        # references that is in the queue and has not finished final review.
+        waiting_on = RfcToBe.objects.filter(
+            rpcrelateddocument_target_set__source=rfc,
+            rpcrelateddocument_target_set__relationship=(
+                DocRelationshipName.REFQUEUE_RELATIONSHIP_SLUG
+            ),
+            disposition_id__in=DispositionName.ACTIVE_SLUGS,
+        ).exclude(pk__in=RfcToBe.objects.final_review_done())
+        if waiting_on.exists():
+            return {BlockingReason.REFQUEUE_PUBLISH_INCOMPLETE}
+    return set()
+
+
+def _publish_reasons(rfc: RfcToBe) -> set[str]:
+    reasons: set[str] = set()
+    if _iana_hold(rfc):
+        reasons.add(BlockingReason.LABEL_IANA_HOLD)
+    if rfc.finalapproval_set.active().exists():
+        reasons.add(BlockingReason.FINAL_APPROVAL_PENDING)
+    # any document this draft normatively references is not ready for publication
+    loop = None
+    loop_ready = False
+    for ref in rfc.rpcrelateddocument_set.filter(relationship="refqueue"):
+        target = ref.target_rfctobe
+        if target is None:
+            # Not in the queue, so not published.
+            reasons.add(BlockingReason.REFQUEUE_PUBLISH_INCOMPLETE)
+            continue
+        # block if publisher has no done or active assignment
+        if _publisher_done_or_active(target):
+            continue
+        # Documents referencing each other would otherwise wait on each
+        # other forever; they move on together.
+        if loop is None:
+            loop = reference_loop(rfc)
+            loop_ready = bool(loop) and _loop_ready_to_publish(loop)
+        if target.pk in loop and loop_ready:
+            continue
+        reasons.add(BlockingReason.REFQUEUE_PUBLISH_INCOMPLETE)
+    return reasons
+
+
+# Stages in workflow order: the assignment roles that make each one active, and
+# its own rules, or None when it has none.
+STAGES = (
+    (("ref_checker", "formatting"), None),
+    (("first_editor",), None),
+    (("second_editor",), _second_edit_reasons),
+    (("final_review_editor",), _final_review_reasons),
+    (("publisher",), _publish_reasons),
+)
+
+
 def get_block_reasons(rfc: RfcToBe) -> set[str]:
     """Compute whether blocked and collect blocking reasons.
 
-    A document in a terminal disposition is never blocked: blocking says work
+    Only the first stage with an active or pending assignment is checked. A
+    document in a terminal disposition is never blocked: blocking says work
     cannot proceed, and there is none left.
     """
     if rfc.disposition_id not in DispositionName.ACTIVE_SLUGS:
         return set()
 
-    reasons: set[str] = set()
-
-    # Gate 0: Always blocks regardless of current assignment. These reasons are
-    # kept alongside those of the current stage, so all of them are shown.
-    if rfc.labels.filter(slug="author-input-required").exists():
-        reasons.add(BlockingReason.LABEL_AUTHOR_INPUT_REQUIRED)
-    if rfc.labels.filter(slug="stream-hold").exists():
-        reasons.add(BlockingReason.LABEL_STREAM_HOLD)
-    if rfc.labels.filter(slug="tools-issue").exists():
-        reasons.add(BlockingReason.TOOLS_ISSUE)
-    if rfc.rpcrelateddocument_set.filter(
-        relationship__slug=DocRelationshipName.NOT_RECEIVED_RELATIONSHIP_SLUG
-    ).exists():
-        reasons.add(BlockingReason.REFERENCE_NOT_RECEIVED)
-
-    # Gate 1: Blocks formatting / reference checks
-    slugs = ["ref_checker", "formatting"]
-    if _is_active_or_pending_assignment(rfc, slugs):
-        if rfc.actionholder_set.active().exists():
-            reasons.add(BlockingReason.ACTION_HOLDER_ACTIVE)
-        if rfc.labels.filter(slug="extref-hold").exists():
-            reasons.add(BlockingReason.LABEL_EXTREF_HOLD)
-        # any related documents not received (2g/3g/withdrawn), add only first
-        blocking_slugs = [
-            DocRelationshipName.NOT_RECEIVED_2G_RELATIONSHIP_SLUG,
-            DocRelationshipName.NOT_RECEIVED_3G_RELATIONSHIP_SLUG,
-            DocRelationshipName.WITHDRAWNREF_RELATIONSHIP_SLUG,
-        ]
-        if rfc.rpcrelateddocument_set.filter(
-            relationship__slug__in=blocking_slugs
-        ).exists():
-            if rfc.rpcrelateddocument_set.filter(
-                relationship__slug=DocRelationshipName.NOT_RECEIVED_2G_RELATIONSHIP_SLUG
-            ).exists():
-                reasons.add(BlockingReason.REFERENCE_NOT_RECEIVED_2G)
-            elif rfc.rpcrelateddocument_set.filter(
-                relationship__slug=DocRelationshipName.NOT_RECEIVED_3G_RELATIONSHIP_SLUG
-            ).exists():
-                reasons.add(BlockingReason.REFERENCE_NOT_RECEIVED_3G)
-            elif rfc.rpcrelateddocument_set.filter(
-                relationship__slug=DocRelationshipName.WITHDRAWNREF_RELATIONSHIP_SLUG
-            ).exists():
-                reasons.add(BlockingReason.REFERENCE_NOT_RECEIVED)
-        return reasons
-
-    # Gate 2: Blocks first edit
-    slugs = ["first_editor"]
-    if _is_active_or_pending_assignment(rfc, slugs):
-        if rfc.actionholder_set.active().exists():
-            reasons.add(BlockingReason.ACTION_HOLDER_ACTIVE)
-        return reasons
-
-    # Gate 3: Blocks second edit
-    slugs = ["second_editor"]
-    if _is_active_or_pending_assignment(rfc, slugs):
-        if rfc.actionholder_set.active().exists():
-            reasons.add(BlockingReason.ACTION_HOLDER_ACTIVE)
-        if rfc.labels.filter(slug="iana-hold").exists():
-            reasons.add(BlockingReason.LABEL_IANA_HOLD)
-        # any document this draft normatively references has not completed first edit
-        refqueue_qs = rfc.rpcrelateddocument_set.filter(relationship="refqueue")
-        if refqueue_qs.exists():
-            for ref in refqueue_qs:
-                target = ref.target_rfctobe
-                if (
-                    # Not in the queue, so not published.
-                    target is None
-                    or target.incomplete_activities()
-                    .filter(slug="first_editor")
-                    .exists()
-                ):
-                    reasons.add(BlockingReason.REFQUEUE_FIRST_EDIT_INCOMPLETE)
-        return reasons
-
-    # Gate 4: Blocks final review
-    slugs = ["final_review_editor"]
-    if _is_active_or_pending_assignment(rfc, slugs):
-        if rfc.actionholder_set.active().exists():
-            reasons.add(BlockingReason.ACTION_HOLDER_ACTIVE)
-        if rfc.finalapproval_set.active().exists():
-            reasons.add(BlockingReason.FINAL_APPROVAL_PENDING)
-        elif rfc.finalapproval_set.exists():
-            # All approvals are in. Wait for any document this draft normatively
-            # references that is in the queue and has not finished final review.
-            waiting_on = RfcToBe.objects.filter(
-                rpcrelateddocument_target_set__source=rfc,
-                rpcrelateddocument_target_set__relationship=(
-                    DocRelationshipName.REFQUEUE_RELATIONSHIP_SLUG
-                ),
-                disposition_id__in=DispositionName.ACTIVE_SLUGS,
-            ).exclude(pk__in=RfcToBe.objects.final_review_done())
-            if waiting_on.exists():
-                reasons.add(BlockingReason.REFQUEUE_PUBLISH_INCOMPLETE)
-        return reasons
-
-    # Gate 5: Blocks publishing
-    slugs = ["publisher"]
-    if _is_active_or_pending_assignment(rfc, slugs):
-        if rfc.labels.filter(slug="iana-hold").exists():
-            reasons.add(BlockingReason.LABEL_IANA_HOLD)
-        # any document this draft normatively references is not ready for publication
-        refqueue_qs = rfc.rpcrelateddocument_set.filter(relationship="refqueue")
-        if refqueue_qs.exists():
-            loop = None
-            loop_ready = False
-            for ref in refqueue_qs:
-                target = ref.target_rfctobe
-                if target is None:
-                    # Not in the queue, so not published.
-                    reasons.add(BlockingReason.REFQUEUE_PUBLISH_INCOMPLETE)
-                    continue
-                # block if publisher has no done or active assignment
-                if _publisher_done_or_active(target):
-                    continue
-                # Documents referencing each other would otherwise wait on each
-                # other forever; they move on together.
-                if loop is None:
-                    loop = reference_loop(rfc)
-                    loop_ready = bool(loop) and _loop_ready_to_publish(loop)
-                if target.pk in loop and loop_ready:
-                    continue
-                reasons.add(BlockingReason.REFQUEUE_PUBLISH_INCOMPLETE)
-        if rfc.finalapproval_set.active().exists():
-            reasons.add(BlockingReason.FINAL_APPROVAL_PENDING)
-        if rfc.actionholder_set.active().exists():
-            reasons.add(BlockingReason.ACTION_HOLDER_ACTIVE)
-        return reasons
-
-    # No active assignments in any gate - return empty set
+    reasons = _always_reasons(rfc)
+    for slugs, stage_reasons in STAGES:
+        if _is_active_or_pending_assignment(rfc, slugs):
+            if stage_reasons is not None:
+                reasons |= stage_reasons(rfc)
+            return reasons
     return reasons
 
 

@@ -935,7 +935,7 @@ class ReferenceLoopPublishTests(TestCase):
 
     def _in_final_review(self):
         """Create an RfcToBe in final review; return it and the assignment."""
-        rfc = RfcToBeFactory()
+        rfc = RfcToBeFactory(iana_status=RfcToBe.IanaStatus.NO_ACTIONS)
         for slug in self.BEFORE_PUBLISHING:
             AssignmentFactory(
                 rfc_to_be=rfc, role=self._role(slug), state=Assignment.State.DONE
