@@ -500,6 +500,12 @@
               :draft-name="rfcToBe.name ?? ''"
               :on-success="props.refresh">
               <span class="font-mono">{{ rfcToBe.rev || '(none)' }}</span>
+              <span
+                v-if="rfcToBe.initialRev && rfcToBe.initialRev !== rfcToBe.rev"
+                class="ml-1 font-mono text-gray-400 dark:text-neutral-500"
+                title="Initial revision submitted"
+                >({{ rfcToBe.initialRev }})</span
+              >
             </PatchRfcToBeField>
           </DescriptionListDetails>
         </DescriptionListItem>

@@ -169,6 +169,11 @@ components:
           type: string
           readOnly: true
           description: Revision of the draft the RPC works on.
+        draft_initial_rev:
+          type: string
+          readOnly: true
+          nullable: true
+          description: Revision of the draft when the document was added to the queue.
         draft_datatracker_id:
           type: integer
           readOnly: true

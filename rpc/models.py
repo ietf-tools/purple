@@ -175,6 +175,16 @@ class RfcToBeQuerySet(models.QuerySet):
         )
         return self.annotate(enqueued_at=enqueued_at_subquery)
 
+    def with_initial_rev(self):
+        """Annotate the rev the document had when it was created in purple."""
+        HistoricalRfcToBe = RfcToBe.history.model
+        initial_rev_subquery = Subquery(
+            HistoricalRfcToBe.objects.filter(id=OuterRef("pk"), history_type="+")
+            .order_by("history_date")
+            .values("rev")[:1]
+        )
+        return self.annotate(initial_rev=initial_rev_subquery)
+
     def with_final_review_started_at(self):
         HistoricalAssignment = Assignment.history.model
         subquery = Subquery(
