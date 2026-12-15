@@ -21,7 +21,10 @@ from datatracker.models import DatatrackerPerson, Document
 from datatracker.rpcapi import datatracker_api, with_rpcapi
 from datatracker.utils import build_datatracker_url
 from rpc.lifecycle.activities import pending_activities
-from rpc.lifecycle.blocked_assignments import withdraw_assignments_for_rfc
+from rpc.lifecycle.blocked_assignments import (
+    has_open_blocking_reason,
+    withdraw_assignments_for_rfc,
+)
 from rpc.lifecycle.final_approvals import requested_date_for
 from rpc.lifecycle.metadata import MetadataComparator
 from rpc.lifecycle.repo import normalize_github_repo
@@ -1581,7 +1584,7 @@ def _rfctobe_is_blocked(rfctobe: RfcToBe | None) -> bool:
     open_reasons = getattr(rfctobe, "blocking_reasons", None)
     if open_reasons is not None:
         return len(open_reasons) > 0
-    return rfctobe.rfctobeblockingreason_set.filter(resolved__isnull=True).exists()
+    return has_open_blocking_reason(rfctobe)
 
 
 class RpcRelatedDocumentSerializer(serializers.ModelSerializer):
@@ -1659,7 +1662,7 @@ class RpcRelatedDocumentSerializer(serializers.ModelSerializer):
 
     @extend_schema_field(serializers.BooleanField())
     def get_target_is_blocked(self, obj: RpcRelatedDocument) -> bool:
-        """True if the target document has an active 'blocked' role assignment."""
+        """True if the target document has an unresolved blocking reason."""
         return _rfctobe_is_blocked(obj.target_rfctobe if obj.target_rfctobe else None)
 
 

@@ -129,11 +129,6 @@ export const columnFormatterAssignments = ({
     const rpcPerson = people.find((p) => p.id === assignment.person)
     const name = assigneeName(rpcPerson, assignment.person, queueItemsIsPending)
 
-    const roleBadgeChildren: VNode[] = [h(BaseBadge, { label: assignment.role })]
-    if (assignment.role === 'blocked' && blockingReasons && blockingReasons.length > 0) {
-      roleBadgeChildren.push(blockingReasonsList(blockingReasons, actionholders))
-    }
-
     return h('li', { class: 'flex items-baseline gap-2' }, [
       h(
         Anchor,
@@ -143,9 +138,18 @@ export const columnFormatterAssignments = ({
         },
         () => name
       ),
-      ...roleBadgeChildren
+      h(BaseBadge, { label: assignment.role })
     ])
   })
+
+  if (blockingReasons && blockingReasons.length > 0) {
+    listItems.push(
+      h('li', { class: 'flex items-baseline gap-2' }, [
+        h(BaseBadge, { label: 'blocked', color: 'red' }),
+        blockingReasonsList(blockingReasons, actionholders)
+      ])
+    )
+  }
 
   return h('ul', { class: 'flex flex-col gap-y-2' }, listItems)
 }

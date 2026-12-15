@@ -59,10 +59,10 @@ from .factories import (
     UnusableRfcNumberFactory,
 )
 from .lifecycle.blocked_assignments import (
-    apply_blocked_assignment_for_rfc,
     apply_manual_block,
     apply_manual_unblock,
     get_block_reasons,
+    update_block_reasons,
 )
 from .lifecycle.final_approvals import (
     drop_pending_final_approvals_for_author,
@@ -796,7 +796,7 @@ class RefqueueBlockingTests(TestCase):
         RpcRelatedDocument.objects.create(
             source=source, relationship=self._refqueue(), target_rfctobe=target
         )
-        apply_blocked_assignment_for_rfc(source)
+        update_block_reasons(source)
         open_reasons = source.rfctobeblockingreason_set.filter(resolved__isnull=True)
         self.assertEqual(
             set(open_reasons.values_list("reason_id", flat=True)),
@@ -840,7 +840,7 @@ class RefqueueBlockingTests(TestCase):
         RpcRelatedDocument.objects.create(
             source=source, relationship=self._refqueue(), target_rfctobe=target
         )
-        apply_blocked_assignment_for_rfc(source)
+        update_block_reasons(source)
         self.assertTrue(
             source.rfctobeblockingreason_set.filter(resolved__isnull=True).exists()
         )
@@ -929,9 +929,6 @@ class ReferenceLoopPublishTests(TestCase):
         "second_editor",
     )
 
-    def setUp(self):
-        RpcRole.objects.get_or_create(slug="blocked", defaults={"name": "blocked"})
-
     def _role(self, slug):
         role, _ = RpcRole.objects.get_or_create(slug=slug, defaults={"name": slug})
         return role
@@ -969,7 +966,9 @@ class ReferenceLoopPublishTests(TestCase):
         return BlockingReason.REFQUEUE_PUBLISH_INCOMPLETE in get_block_reasons(rfc)
 
     def _blocked(self, rfc):
-        return rfc.assignment_set.filter(role__slug="blocked").active().exists()
+        return RfcToBeBlockingReason.objects.filter(
+            rfc_to_be=rfc, resolved__isnull=True
+        ).exists()
 
     def test_two_documents_referencing_each_other_do_not_wait(self):
         a = self._at_publishing()
@@ -1316,7 +1315,6 @@ class PublicClusterConsistencyTests(TestCase):
 
 class NotificationTests(TestCase):
     def test_only_unblock_emits_broadcast_notification(self):
-        RpcRoleFactory(slug="blocked")
         rfc = RfcToBeFactory()
 
         apply_manual_block(rfc, comment="hold it")
@@ -2458,21 +2456,22 @@ class WithdrawDocumentTests(TestCase):
         self.assertEqual(self.editor.state, Assignment.State.WITHDRAWN)
         self.assertFalse(self.rfc.assignment_set.active().exists())
 
-    def test_blocked_document_keeps_no_active_assignment(self, _fetch):
-        RpcRoleFactory(slug="blocked")
-        label = LabelFactory(slug="author-input-required")
+    def test_withdrawn_blocked_document_is_no_longer_blocked(self, _fetch):
         with self.captureOnCommitCallbacks(execute=True):
-            self.rfc.labels.add(label)
-        self.assertTrue(self.rfc.assignment_set.filter(role__slug="blocked").active())
+            self.rfc.labels.add(LabelFactory(slug="author-input-required"))
+        self.editor.refresh_from_db()
+        self.assertEqual(self.editor.state, Assignment.State.IN_PROGRESS)
 
         self.withdraw()
-        # A label change re-evaluates the block; it must not restore held work.
-        with self.captureOnCommitCallbacks(execute=True):
-            self.rfc.labels.remove(label)
 
         self.assertFalse(self.rfc.assignment_set.active().exists())
-        self.assertTrue(
+        self.assertFalse(
             RfcToBeBlockingReason.objects.filter(
                 rfc_to_be=self.rfc, resolved__isnull=True
+            ).exists()
+        )
+        self.assertFalse(
+            Notification.objects.filter(
+                event_type="unblocked", rfc_to_be=self.rfc
             ).exists()
         )

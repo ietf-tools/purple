@@ -23,6 +23,18 @@
                 >Clear Manual Hold</BaseButton
               >
             </div>
+            <div v-if="blockingReasons.length > 0" class="mb-3 text-sm">
+              <BaseBadge label="blocked" color="red" />
+              <ul
+                class="mt-0.5 ml-4 text-xs text-gray-500 dark:text-neutral-400 list-disc list-inside">
+                <li v-for="br in blockingReasons" :key="br.name">
+                  {{ br.name
+                  }}<template v-if="br.comment"
+                    >: <span class="italic">{{ br.comment }}</span></template
+                  >
+                </li>
+              </ul>
+            </div>
             <div class="text-sm font-medium">
               <div v-if="rfcToBeAssignments.length === 0">None</div>
               <dl v-else>
@@ -45,22 +57,6 @@
                       class="mt-1 border-l-2 border-gray-300 dark:border-neutral-600 pl-2 text-xs italic text-gray-500 dark:text-neutral-400">
                       {{ assignment.comment }}
                     </blockquote>
-                    <template
-                      v-if="
-                        assignment.role === 'blocked' &&
-                        assignment.state === 'in_progress' &&
-                        blockingReasons.length > 0
-                      ">
-                      <ul
-                        class="mt-0.5 ml-4 text-xs text-gray-500 dark:text-neutral-400 list-disc list-inside">
-                        <li v-for="br in blockingReasons" :key="br.name">
-                          {{ br.name
-                          }}<template v-if="br.comment"
-                            >: <span class="italic">{{ br.comment }}</span></template
-                          >
-                        </li>
-                      </ul>
-                    </template>
                   </dd>
                 </div>
               </dl>

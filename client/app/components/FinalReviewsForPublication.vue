@@ -85,7 +85,6 @@ import {
   type SortingState
 } from '@tanstack/vue-table'
 import type { Assignment, Label, QueueItem, RpcPerson } from '~/purple_client'
-import { StateEnum } from '~/purple_client'
 import { overlayModalKey } from '~/providers/providerKeys'
 import {
   calculatePeopleWorkload,
@@ -258,27 +257,22 @@ const columns = [
       const pendingActivities = data.getValue()
       const rfcToBeId = data.row.original.id
       if (!pendingActivities?.length || rfcToBeId === undefined) return undefined
-      const isBlocked =
-        data.row.original.assignmentSet?.some(
-          (a) => a.role === 'blocked' && a.state === StateEnum.InProgress
-        ) ?? false
       return h(
         'ul',
         { class: 'flex flex-col gap-3' },
         pendingActivities.map((rpcRole) =>
           h('li', { class: 'flex flex-row gap-2' }, [
             h('div', h(BaseBadge, { label: rpcRole.name })),
-            !isBlocked &&
-              h(
-                BaseButton,
-                {
-                  btnType: 'outline',
-                  size: 'xs',
-                  onClick: () =>
-                    openAssignmentModal(rfcToBeId, rpcRole.slug, data.row.original.assignmentSet)
-                },
-                () => 'Assign'
-              )
+            h(
+              BaseButton,
+              {
+                btnType: 'outline',
+                size: 'xs',
+                onClick: () =>
+                  openAssignmentModal(rfcToBeId, rpcRole.slug, data.row.original.assignmentSet)
+              },
+              () => 'Assign'
+            )
           ])
         )
       )
