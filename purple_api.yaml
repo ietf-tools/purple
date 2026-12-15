@@ -6811,6 +6811,11 @@ components:
           type: string
           description: Revision of draft being worked on.
           maxLength: 16
+        initial_rev:
+          type: string
+          nullable: true
+          readOnly: true
+          description: Revision of the draft when the document was added to the queue.
       required:
         - authors
         - labels

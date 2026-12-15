@@ -7,7 +7,7 @@ from django.db import migrations, models
 
 class Migration(migrations.Migration):
     dependencies = [
-        ("rpc", "0023_clusternote"),
+        ("rpc", "0025_populate_new_version_pending_blockingreason"),
     ]
 
     operations = [

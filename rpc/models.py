@@ -175,6 +175,16 @@ class RfcToBeQuerySet(models.QuerySet):
         )
         return self.annotate(enqueued_at=enqueued_at_subquery)
 
+    def with_initial_rev(self):
+        """Annotate the rev the document had when it was created in purple."""
+        HistoricalRfcToBe = RfcToBe.history.model
+        initial_rev_subquery = Subquery(
+            HistoricalRfcToBe.objects.filter(id=OuterRef("pk"), history_type="+")
+            .order_by("history_date")
+            .values("rev")[:1]
+        )
+        return self.annotate(initial_rev=initial_rev_subquery)
+
     def with_final_review_started_at(self):
         HistoricalAssignment = Assignment.history.model
         subquery = Subquery(
@@ -634,6 +644,7 @@ class BlockingReason(Name):
     LABEL_EXTREF_HOLD = "label_extref_hold"
     LABEL_AUTHOR_INPUT_REQUIRED = "label_author_input_required"
     LABEL_IANA_HOLD = "label_iana_hold"
+    LABEL_NEW_VERSION_PENDING = "label_new_version_pending"
     REFERENCE_NOT_RECEIVED = "ref_not_received"
     REFERENCE_NOT_RECEIVED_2G = "ref_not_received_2g"
     REFERENCE_NOT_RECEIVED_3G = "ref_not_received_3g"

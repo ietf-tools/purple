@@ -5,8 +5,8 @@ from django.db.models.signals import m2m_changed, post_delete, post_save
 from django.dispatch import receiver
 
 from .lifecycle.blocked_assignments import (
-    apply_blocked_assignment_for_rfc,
     reference_loop,
+    update_block_reasons,
 )
 from .lifecycle.final_approvals import set_requested_on_final_review_start
 from .models import (
@@ -35,7 +35,7 @@ def defer_apply(*rfcs: RfcToBe | None):
         seen |= others
         to_apply = [rfc, *RfcToBe.objects.filter(pk__in=others)]
         for doc in to_apply:
-            transaction.on_commit(lambda doc=doc: apply_blocked_assignment_for_rfc(doc))
+            transaction.on_commit(lambda doc=doc: update_block_reasons(doc))
 
 
 @receiver([post_save, post_delete], sender=Assignment)

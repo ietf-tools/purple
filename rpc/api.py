@@ -1463,6 +1463,7 @@ class RfcToBeViewSet(viewsets.ModelViewSet):
             "submitted_format",
         )
         .with_blocking_reasons()
+        .with_initial_rev()
         .with_authors()
         .with_active_assignments()
         .with_active_actionholders()

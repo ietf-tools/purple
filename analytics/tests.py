@@ -41,8 +41,10 @@ class AnalyticsApiTests(TestCase):
         published = RfcToBeFactory(
             disposition=DispositionNameFactory(slug="published", name="Published"),
             rfc_number=9999,
-            rev="07",
+            rev="06",
         )
+        published.rev = "07"
+        published.save()
         withdrawn = RfcToBeFactory(
             disposition=DispositionNameFactory(slug="withdrawn", name="Withdrawn")
         )
@@ -76,6 +78,7 @@ class AnalyticsApiTests(TestCase):
             {
                 "draft_name": published.draft.name,
                 "draft_rev": "07",
+                "draft_initial_rev": "06",
                 "draft_datatracker_id": published.draft.datatracker_id,
                 "rfc_number": 9999,
                 "disposition": "published",

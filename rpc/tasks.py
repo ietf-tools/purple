@@ -9,7 +9,7 @@ from datatracker.models import Document
 from datatracker.rpcapi import DataTrackerUnavailable, datatracker_api, with_rpcapi
 from purple.crossref import CrossrefError
 from purple.crossref import submit as submit_to_crossref
-from rpc.lifecycle.blocked_assignments import apply_blocked_assignment_for_rfc
+from rpc.lifecycle.blocked_assignments import update_block_reasons
 from utils.task_utils import RetryTask
 
 from .lifecycle import draft_repo
@@ -299,7 +299,7 @@ def refresh_rfc_index_task():
 def update_blocked_assignments_for_in_progress_rfcs_task():
     """Process all in_progress RfcToBe instances to apply blocked assignments"""
     for rfc in RfcToBe.objects.filter(disposition_id="in_progress"):
-        apply_blocked_assignment_for_rfc(rfc)
+        update_block_reasons(rfc)
 
 
 @with_rpcapi
