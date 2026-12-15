@@ -254,7 +254,7 @@ def get_block_reasons(rfc: RfcToBe) -> set[str]:
     return reasons
 
 
-def _has_open_reason(rfc: RfcToBe) -> bool:
+def has_open_reason(rfc: RfcToBe) -> bool:
     """Return True if the rfc has an unresolved blocking reason."""
     return RfcToBeBlockingReason.objects.filter(
         rfc_to_be=rfc, resolved__isnull=True
@@ -317,9 +317,9 @@ def apply_blocked_assignment_for_rfc(rfc: RfcToBe) -> bool:
         with transaction.atomic():
             # lock the rfc row to avoid races
             locked = RfcToBe.objects.select_for_update().get(pk=rfc.pk)
-            was_blocked = _has_open_reason(locked)
+            was_blocked = has_open_reason(locked)
             changed = _sync_block_reasons(locked, get_block_reasons(locked))
-            if was_blocked and not _has_open_reason(locked):
+            if was_blocked and not has_open_reason(locked):
                 _notify_unblocked(locked)
             return changed
     except Exception as err:
@@ -350,7 +350,7 @@ def apply_manual_unblock(rfc: RfcToBe) -> None:
     try:
         with transaction.atomic():
             locked = RfcToBe.objects.select_for_update().get(pk=rfc.pk)
-            was_blocked = _has_open_reason(locked)
+            was_blocked = has_open_reason(locked)
             now = timezone.now()
             for reason in RfcToBeBlockingReason.objects.filter(
                 rfc_to_be=locked,
@@ -359,7 +359,7 @@ def apply_manual_unblock(rfc: RfcToBe) -> None:
             ):
                 reason.resolved = now
                 reason.save(update_fields=["resolved"])
-            if was_blocked and not _has_open_reason(locked):
+            if was_blocked and not has_open_reason(locked):
                 _notify_unblocked(locked)
             logger.info("Resolved manual hold for rfc %s", locked.pk)
     except Exception as err:
