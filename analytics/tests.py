@@ -73,6 +73,9 @@ class AnalyticsApiTests(TestCase):
         self.assertEqual(
             parse_datetime(documents["published"].pop("enqueued_at")), enqueued_at
         )
+        for assignment in documents["published"]["assignments"]:
+            self.assertIsNotNone(assignment.pop("created_at"))
+            assignment.pop("completed_at")
         self.assertEqual(
             documents["published"],
             {
@@ -107,6 +110,39 @@ class AnalyticsApiTests(TestCase):
                 ],
             },
         )
+
+    def test_assignment_dates(self):
+        rfc = RfcToBeFactory()
+        role = RpcRoleFactory(slug="first_editor")
+        done = AssignmentFactory(rfc_to_be=rfc, role=role)
+        done.state = Assignment.State.DONE
+        done.save()
+        reopened = AssignmentFactory(
+            rfc_to_be=rfc, role=RpcRoleFactory(slug="second_editor")
+        )
+        reopened.state = Assignment.State.DONE
+        reopened.save()
+        reopened.state = Assignment.State.IN_PROGRESS
+        reopened.save()
+
+        response = self._get("/api/analytics/documents/")
+        self.assertEqual(response.status_code, 200)
+        done_json, reopened_json = response.json()["results"][0]["assignments"]
+        self.assertEqual(
+            parse_datetime(done_json["created_at"]),
+            done.history.earliest("history_date").history_date,
+        )
+        self.assertEqual(
+            parse_datetime(done_json["completed_at"]),
+            done.history.filter(state=Assignment.State.DONE)
+            .earliest("history_date")
+            .history_date,
+        )
+        self.assertEqual(
+            parse_datetime(reopened_json["created_at"]),
+            reopened.history.earliest("history_date").history_date,
+        )
+        self.assertIsNone(reopened_json["completed_at"])
 
     def test_documents_are_paged_newest_first(self):
         oldest, middle, newest = RfcToBeFactory.create_batch(3)

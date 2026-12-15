@@ -26,10 +26,26 @@ class AnalyticsAssignmentSerializer(serializers.ModelSerializer):
     staff_name = serializers.SerializerMethodField(
         help_text="Null while nobody is assigned."
     )
+    created_at = serializers.DateTimeField(
+        read_only=True, allow_null=True, help_text="When the assignment was created."
+    )
+    completed_at = serializers.DateTimeField(
+        read_only=True,
+        allow_null=True,
+        help_text="When the assignment was done; null unless its state is done.",
+    )
 
     class Meta:
         model = Assignment
-        fields = ["role", "role_name", "state", "staff_datatracker_id", "staff_name"]
+        fields = [
+            "role",
+            "role_name",
+            "state",
+            "staff_datatracker_id",
+            "staff_name",
+            "created_at",
+            "completed_at",
+        ]
         read_only_fields = fields
 
     def get_staff_name(self, assignment) -> str | None:

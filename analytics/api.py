@@ -1,6 +1,6 @@
 # Copyright The IETF Trust 2026, All Rights Reserved
 import rpcapi_client
-from django.db.models import OuterRef, Prefetch, Subquery
+from django.db.models import Case, OuterRef, Prefetch, Subquery, When
 from drf_spectacular.openapi import AutoSchema
 from drf_spectacular.utils import extend_schema, extend_schema_view
 from drf_spectacular.views import SpectacularAPIView
@@ -46,6 +46,9 @@ class AnalyticsApiMixin:
     schema = AnalyticsAutoSchema()
 
 
+HistoricalAssignment = Assignment.history.model
+
+
 class DocumentList(AnalyticsApiMixin, ListAPIView):
     """All documents, in every disposition, with their labels and assignments"""
 
@@ -68,7 +71,30 @@ class DocumentList(AnalyticsApiMixin, ListAPIView):
                 "assignment_set",
                 queryset=Assignment.objects.select_related(
                     "role", "person__datatracker_person"
-                ).order_by("pk"),
+                )
+                .annotate(
+                    created_at=Subquery(
+                        HistoricalAssignment.objects.filter(
+                            id=OuterRef("id"), history_type="+"
+                        )
+                        .order_by("history_date")
+                        .values("history_date")[:1]
+                    ),
+                    # A reopened assignment keeps its old done record.
+                    completed_at=Case(
+                        When(
+                            state=Assignment.State.DONE,
+                            then=Subquery(
+                                HistoricalAssignment.objects.filter(
+                                    id=OuterRef("id"), state=Assignment.State.DONE
+                                )
+                                .order_by("history_date")
+                                .values("history_date")[:1]
+                            ),
+                        )
+                    ),
+                )
+                .order_by("pk"),
             ),
         )
         .order_by("-pk")
