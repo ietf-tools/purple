@@ -54,6 +54,7 @@ class DocumentList(AnalyticsApiMixin, ListAPIView):
     queryset = (
         RfcToBe.objects.select_related("draft", "disposition", "submitted_format")
         .with_enqueued_at()
+        .with_initial_rev()
         .annotate(
             cluster_number=Subquery(
                 ClusterMember.objects.filter(doc=OuterRef("draft")).values(

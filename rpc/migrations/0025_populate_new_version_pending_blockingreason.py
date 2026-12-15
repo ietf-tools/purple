@@ -17,6 +17,6 @@ def reverse(apps, schema_editor):
 
 class Migration(migrations.Migration):
     dependencies = [
-        ("rpc", "0023_clusternote"),
+        ("rpc", "0024_release_held_assignments"),
     ]
     operations = [migrations.RunPython(forward, reverse)]

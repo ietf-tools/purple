@@ -21,7 +21,10 @@ from datatracker.models import DatatrackerPerson, Document
 from datatracker.rpcapi import datatracker_api, with_rpcapi
 from datatracker.utils import build_datatracker_url
 from rpc.lifecycle.activities import pending_activities
-from rpc.lifecycle.blocked_assignments import withdraw_assignments_for_rfc
+from rpc.lifecycle.blocked_assignments import (
+    has_open_blocking_reason,
+    withdraw_assignments_for_rfc,
+)
 from rpc.lifecycle.final_approvals import requested_date_for
 from rpc.lifecycle.metadata import MetadataComparator
 from rpc.lifecycle.repo import normalize_github_repo
@@ -1052,6 +1055,19 @@ class RfcToBeSerializer(serializers.ModelSerializer):
         required=False,
     )
     pub_owner = serializers.SerializerMethodField()
+    initial_rev = serializers.SerializerMethodField(
+        help_text="Revision of the draft when the document was added to the queue."
+    )
+
+    @extend_schema_field(serializers.CharField(allow_null=True))
+    def get_initial_rev(self, obj: RfcToBe) -> str | None:
+        if hasattr(obj, "initial_rev"):
+            return obj.initial_rev
+        return (
+            RfcToBe.objects.with_initial_rev()
+            .values_list("initial_rev", flat=True)
+            .get(pk=obj.pk)
+        )
 
     @extend_schema_field(serializers.CharField(allow_null=True))
     def get_pub_owner(self, obj: RfcToBe) -> str | None:
@@ -1135,6 +1151,7 @@ class RfcToBeSerializer(serializers.ModelSerializer):
             "stream_manager_id",
             "is_april_first_rfc",
             "rev",
+            "initial_rev",
         ]
         read_only_fields = ["id", "draft", "published_at"]
 
@@ -1581,7 +1598,7 @@ def _rfctobe_is_blocked(rfctobe: RfcToBe | None) -> bool:
     open_reasons = getattr(rfctobe, "blocking_reasons", None)
     if open_reasons is not None:
         return len(open_reasons) > 0
-    return rfctobe.rfctobeblockingreason_set.filter(resolved__isnull=True).exists()
+    return has_open_blocking_reason(rfctobe)
 
 
 class RpcRelatedDocumentSerializer(serializers.ModelSerializer):
@@ -1659,7 +1676,7 @@ class RpcRelatedDocumentSerializer(serializers.ModelSerializer):
 
     @extend_schema_field(serializers.BooleanField())
     def get_target_is_blocked(self, obj: RpcRelatedDocument) -> bool:
-        """True if the target document has an active 'blocked' role assignment."""
+        """True if the target document has an unresolved blocking reason."""
         return _rfctobe_is_blocked(obj.target_rfctobe if obj.target_rfctobe else None)
 
 

@@ -22,6 +22,7 @@ from rpc.models import (
     Assignment,
     BlockingReason,
     DocRelationshipName,
+    Notification,
     PublicationAttempt,
     RfcToBe,
     RfcToBeBlockingReason,
@@ -46,6 +47,7 @@ from .publication import (
     choose_files,
     clear_publication_attempt,
     record_failed_publication_attempt,
+    validate_ready_to_publish,
 )
 from .repo import Repository
 
@@ -256,6 +258,40 @@ ALL_FILES = [
 ]
 
 
+class ValidateReadyToPublishTests(TestCase):
+    def setUp(self):
+        self.rfc = RfcToBeFactory(rfc_number=9999, repository="ietf-tools/example")
+        AssignmentFactory(
+            rfc_to_be=self.rfc,
+            role=RpcRoleFactory(slug="publisher"),
+            state=Assignment.State.IN_PROGRESS,
+        )
+        FinalApprovalFactory(rfc_to_be=self.rfc, approved=timezone.now())
+
+    def _block(self):
+        return RfcToBeBlockingReason.objects.create(
+            rfc_to_be=self.rfc,
+            reason=BlockingReason.objects.get(slug=BlockingReason.LABEL_STREAM_HOLD),
+        )
+
+    def test_ready_document_passes(self):
+        validate_ready_to_publish(self.rfc)
+
+    def test_open_block_reason_refuses(self):
+        self._block()
+        with self.assertRaises(serializers.ValidationError) as ctx:
+            validate_ready_to_publish(self.rfc)
+        self.assertEqual(
+            ctx.exception.get_codes(), {"non_field_errors": "rfctobe-blocked"}
+        )
+
+    def test_resolved_block_reason_passes(self):
+        reason = self._block()
+        reason.resolved = timezone.now()
+        reason.save()
+        validate_ready_to_publish(self.rfc)
+
+
 class ChooseFilesTests(TestCase):
     def test_valid(self):
         result = choose_files(ALL_FILES)
@@ -455,20 +491,11 @@ class BlockReasonSyncTests(TestCase):
             ).values_list("reason_id", flat=True)
         )
 
-    def active_blocked_assignments(self):
-        return list(
-            self.rfc.assignment_set.filter(role__slug="blocked")
-            .active()
-            .values_list("pk", flat=True)
-        )
-
     def test_one_label_block_replaced_by_another(self):
         self.change_labels(add=[self.author_input])
         self.assertEqual(
             self.active_reasons(), {BlockingReason.LABEL_AUTHOR_INPUT_REQUIRED}
         )
-        blocked = self.active_blocked_assignments()
-
         self.change_labels(add=[self.stream_hold])
         self.change_labels(remove=[self.author_input])
 
@@ -480,7 +507,6 @@ class BlockReasonSyncTests(TestCase):
                 resolved__isnull=False,
             ).exists()
         )
-        self.assertEqual(self.active_blocked_assignments(), blocked)
 
     def test_replaced_reason_ends_when_the_new_one_starts(self):
         self.change_labels(add=[self.author_input])
@@ -503,7 +529,6 @@ class BlockReasonSyncTests(TestCase):
         self.change_labels(remove=[self.author_input])
 
         self.assertEqual(self.active_reasons(), {BlockingReason.MANUAL_HOLD})
-        self.assertTrue(self.active_blocked_assignments())
 
     def test_block_starts_with_its_reason_already_stored(self):
         RfcToBeBlockingReason.objects.create(
@@ -521,7 +546,6 @@ class BlockReasonSyncTests(TestCase):
         self.assertEqual(
             self.active_reasons(), {BlockingReason.LABEL_AUTHOR_INPUT_REQUIRED}
         )
-        self.assertTrue(self.active_blocked_assignments())
 
 
 class IanaHoldTests(TestCase):
@@ -637,27 +661,62 @@ class FinalReviewBlockingTests(TestCase):
 
         self.assertEqual(get_block_reasons(self.rfc), set())
 
+    def open_reasons(self):
+        return set(
+            RfcToBeBlockingReason.objects.filter(
+                rfc_to_be=self.rfc, resolved__isnull=True
+            ).values_list("reason_id", flat=True)
+        )
+
     def test_block_lasts_until_approved(self):
         with self.captureOnCommitCallbacks(execute=True):
             approval = FinalApprovalFactory(rfc_to_be=self.rfc)
 
-        self.final_review.refresh_from_db()
-        self.assertEqual(self.final_review.state, Assignment.State.CLOSED_FOR_HOLD)
-        blocked = self.rfc.assignment_set.filter(role__slug="blocked").active().get()
-        # Reasons are stored as RfcToBeBlockingReason rows, not in the comment
-        self.assertEqual(blocked.comment, "")
+        self.assertEqual(self.open_reasons(), {BlockingReason.FINAL_APPROVAL_PENDING})
 
         with self.captureOnCommitCallbacks(execute=True):
             approval.approved = timezone.now()
             approval.save()
 
-        self.assertFalse(
-            self.rfc.assignment_set.filter(role__slug="blocked").active().exists()
-        )
+        self.assertEqual(self.open_reasons(), set())
         self.assertTrue(
-            self.rfc.assignment_set.filter(
-                role__slug="final_review_editor",
-                person=self.final_review.person,
-                state=Assignment.State.ASSIGNED,
+            Notification.objects.filter(
+                event_type=Notification.EventType.UNBLOCKED, rfc_to_be=self.rfc
             ).exists()
         )
+
+    def test_block_leaves_assignments_unchanged(self):
+        with self.captureOnCommitCallbacks(execute=True):
+            FinalApprovalFactory(rfc_to_be=self.rfc)
+
+        self.final_review.refresh_from_db()
+        self.assertEqual(self.final_review.state, Assignment.State.IN_PROGRESS)
+        self.assertFalse(self.rfc.assignment_set.filter(role__slug="blocked").exists())
+
+    def test_assignment_can_finish_while_blocked(self):
+        with self.captureOnCommitCallbacks(execute=True):
+            FinalApprovalFactory(rfc_to_be=self.rfc)
+
+        with self.captureOnCommitCallbacks(execute=True):
+            self.final_review.state = Assignment.State.DONE
+            self.final_review.save()
+
+        self.final_review.refresh_from_db()
+        self.assertEqual(self.final_review.state, Assignment.State.DONE)
+
+    def test_manual_hold_keeps_document_blocked(self):
+        apply_manual_block(self.rfc, comment="waiting")
+        with self.captureOnCommitCallbacks(execute=True):
+            approval = FinalApprovalFactory(rfc_to_be=self.rfc)
+        with self.captureOnCommitCallbacks(execute=True):
+            approval.approved = timezone.now()
+            approval.save()
+
+        self.assertEqual(self.open_reasons(), {BlockingReason.MANUAL_HOLD})
+        self.assertFalse(
+            Notification.objects.filter(
+                event_type=Notification.EventType.UNBLOCKED, rfc_to_be=self.rfc
+            ).exists()
+        )
+        self.final_review.refresh_from_db()
+        self.assertEqual(self.final_review.state, Assignment.State.IN_PROGRESS)

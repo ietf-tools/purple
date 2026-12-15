@@ -54,6 +54,12 @@ class AnalyticsDocumentSerializer(serializers.ModelSerializer):
         read_only=True,
         help_text="Revision of the draft the RPC works on.",
     )
+    draft_initial_rev = serializers.CharField(
+        source="initial_rev",
+        read_only=True,
+        allow_null=True,
+        help_text="Revision of the draft when the document was added to the queue.",
+    )
     draft_datatracker_id = serializers.IntegerField(
         source="draft.datatracker_id", read_only=True, allow_null=True
     )
@@ -82,6 +88,7 @@ class AnalyticsDocumentSerializer(serializers.ModelSerializer):
         fields = [
             "draft_name",
             "draft_rev",
+            "draft_initial_rev",
             "draft_datatracker_id",
             "rfc_number",
             "disposition",
