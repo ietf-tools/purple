@@ -25,6 +25,7 @@ from rpc.models import (
     DocRelationshipName,
     EditorialNote,
     FinalApproval,
+    MetadataValidationResults,
     Notification,
     NotificationReadMarker,
     RfcAuthor,
@@ -68,6 +69,7 @@ from .lifecycle.final_approvals import (
     drop_pending_final_approvals_for_author,
     ensure_final_approval_for_author,
 )
+from .tasks import validate_metadata_task
 from .utils import next_rfc_number
 
 # Minimal data that rpcapi_client.FullDraft.from_json() accepts
@@ -2475,3 +2477,46 @@ class WithdrawDocumentTests(TestCase):
                 event_type="unblocked", rfc_to_be=self.rfc
             ).exists()
         )
+
+
+class ValidateMetadataPersonsTests(TestCase):
+    HEAD_SHA = "abc1234"
+
+    def setUp(self):
+        self.rfc = RfcToBeFactory(rfc_number=10000, repository="org/repo")
+        self.results = MetadataValidationResults.objects.create(rfc_to_be=self.rfc)
+
+    def run_task(self):
+        repo = MagicMock(ref=self.HEAD_SHA)
+        with (
+            patch("rpc.tasks.GithubRepository", return_value=repo),
+            patch(
+                "rpc.tasks.missing_datatracker_persons",
+                return_value=[
+                    "Author 1 (A. Deleted): datatracker person 1 no longer exists"
+                ],
+            ),
+        ):
+            validate_metadata_task(self.rfc.pk)
+        self.results.refresh_from_db()
+        return repo
+
+    def test_deleted_person_fails_validation(self):
+        repo = self.run_task()
+
+        self.assertEqual(self.results.status, MetadataValidationResults.Status.FAILED)
+        self.assertEqual(
+            self.results.detail,
+            "Author 1 (A. Deleted): datatracker person 1 no longer exists",
+        )
+        self.assertEqual(self.results.head_sha, self.HEAD_SHA)
+        repo.get_manifest.assert_not_called()
+
+    def test_deleted_person_fails_already_validated_commit(self):
+        self.results.head_sha = self.HEAD_SHA
+        self.results.status = MetadataValidationResults.Status.SUCCESS
+        self.results.save()
+
+        self.run_task()
+
+        self.assertEqual(self.results.status, MetadataValidationResults.Status.FAILED)
