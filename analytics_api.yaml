@@ -143,6 +143,18 @@ components:
           nullable: true
           readOnly: true
           description: Null while nobody is assigned.
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+          description: When the assignment was created.
+        completed_at:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+          description: When the assignment was done; null unless its state is done.
     AnalyticsDisposition:
       type: object
       description: A lifecycle state of a document
