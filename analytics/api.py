@@ -80,7 +80,8 @@ class DocumentList(AnalyticsApiMixin, ListAPIView):
                         .order_by("history_date")
                         .values("history_date")[:1]
                     ),
-                    # A reopened assignment keeps its old done record.
+                    # Only done assignments get a date: a reopened one still has its
+                    # earlier done record in its history, but should have none.
                     completed_at=Case(
                         When(
                             state=Assignment.State.DONE,
