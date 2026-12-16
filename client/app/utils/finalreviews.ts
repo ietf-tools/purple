@@ -35,7 +35,7 @@ export const formatBlockingReasonList = (
           .map((ah) => ah.body || ah.person?.name)
           .filter(Boolean)
           .join(', ')
-        return `${br.reason.name}: ${names}`
+        return `${br.reason.name} (${names})`
       }
       return formatBlockingReason(br, maxReasonLength)
     })
