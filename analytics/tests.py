@@ -117,6 +117,10 @@ class AnalyticsApiTests(TestCase):
         done = AssignmentFactory(rfc_to_be=rfc, role=role)
         done.state = Assignment.State.DONE
         done.save()
+        done.state = Assignment.State.IN_PROGRESS
+        done.save()
+        done.state = Assignment.State.DONE
+        done.save()
         reopened = AssignmentFactory(
             rfc_to_be=rfc, role=RpcRoleFactory(slug="second_editor")
         )
@@ -135,7 +139,7 @@ class AnalyticsApiTests(TestCase):
         self.assertEqual(
             parse_datetime(done_json["completed_at"]),
             done.history.filter(state=Assignment.State.DONE)
-            .earliest("history_date")
+            .latest("history_date")
             .history_date,
         )
         self.assertEqual(

@@ -89,7 +89,7 @@ class DocumentList(AnalyticsApiMixin, ListAPIView):
                                 HistoricalAssignment.objects.filter(
                                     id=OuterRef("id"), state=Assignment.State.DONE
                                 )
-                                .order_by("history_date")
+                                .order_by("-history_date")
                                 .values("history_date")[:1]
                             ),
                         )
