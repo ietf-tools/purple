@@ -272,6 +272,7 @@ const columns = [
           h(BaseBadge, {
             label: `blocked: ${shortReasons}`,
             color: 'red',
+            class: 'max-w-56',
             title: shortReasons === reasons ? undefined : reasons
           })
         )
