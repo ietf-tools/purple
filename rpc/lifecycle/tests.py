@@ -1,22 +1,27 @@
 # Copyright The IETF Trust 2025-2026, All Rights Reserved
+import json
 from unittest.mock import MagicMock, patch
 
 import jsonschema.exceptions
 from django.test import TestCase
 from django.utils import timezone
 from rest_framework import serializers
+from rpcapi_client import ApiException
 
-from datatracker.factories import DocumentFactory
+from datatracker.factories import DatatrackerPersonFactory, DocumentFactory
+from datatracker.utils.publication import missing_datatracker_persons
 from rpc.factories import (
     AssignmentFactory,
     DispositionNameFactory,
     FinalApprovalFactory,
     LabelFactory,
     PublicationAttemptFactory,
+    RfcAuthorFactory,
     RfcToBeActionHolderFactory,
     RfcToBeFactory,
     RpcPersonFactory,
     RpcRoleFactory,
+    StreamNameFactory,
 )
 from rpc.models import (
     Assignment,
@@ -427,6 +432,89 @@ class PublishRfcToBeTests(TestCase):
             _do_publish_rfctobe(rfctobe, self.EXPECTED_HEAD, rpcapi=MagicMock())
 
         self.assertIn("uploading its files failed", str(ctx.exception))
+
+    def test_datatracker_rejection_names_the_field(self):
+        rfctobe = self._make_rfctobe()
+        PublicationAttempt.objects.create(
+            rfc_to_be=rfctobe, status=PublicationAttempt.Status.PENDING
+        )
+        mock_repo = self._make_mock_repo(ALL_FILES)
+        mock_repo.get_file.return_value.chunks.return_value = [b"data"]
+        rejection = ApiException(
+            status=400,
+            body=json.dumps(
+                {
+                    "type": "validation_error",
+                    "errors": [
+                        {
+                            "code": "does_not_exist",
+                            "detail": 'Invalid pk "159695" - object does not exist.',
+                            "attr": "authors.0.person",
+                        }
+                    ],
+                }
+            ),
+        )
+
+        with (
+            patch("rpc.lifecycle.publication.validate_ready_to_publish"),
+            patch("rpc.lifecycle.publication.GithubRepository", return_value=mock_repo),
+            patch(
+                "rpc.lifecycle.publication.publish_rfc_metadata",
+                side_effect=rejection,
+            ),
+            self.assertRaises(PublicationError) as ctx,
+        ):
+            _do_publish_rfctobe(rfctobe, self.EXPECTED_HEAD, rpcapi=MagicMock())
+
+        self.assertEqual(
+            str(ctx.exception),
+            'authors.0.person: Invalid pk "159695" - object does not exist.',
+        )
+
+
+class MissingDatatrackerPersonsTests(TestCase):
+    def _rpcapi(self, existing_ids):
+        rpcapi = MagicMock()
+        rpcapi.get_persons.side_effect = lambda ids: [
+            MagicMock(id=pid) for pid in ids if pid in existing_ids
+        ]
+        return rpcapi
+
+    def test_reports_deleted_author_and_iesg_contact(self):
+        rfctobe = RfcToBeFactory(
+            iesg_contact=DatatrackerPersonFactory(datatracker_id=900003)
+        )
+        RfcAuthorFactory(
+            rfc_to_be=rfctobe,
+            order=1,
+            titlepage_name="A. Present",
+            datatracker_person=DatatrackerPersonFactory(datatracker_id=900001),
+        )
+        RfcAuthorFactory(
+            rfc_to_be=rfctobe,
+            order=2,
+            titlepage_name="B. Deleted",
+            datatracker_person=DatatrackerPersonFactory(datatracker_id=900002),
+        )
+
+        self.assertEqual(
+            missing_datatracker_persons(rfctobe, rpcapi=self._rpcapi({900001})),
+            [
+                "Author 2 (B. Deleted): datatracker person 900002 no longer exists",
+                "IESG contact: datatracker person 900003 no longer exists",
+            ],
+        )
+
+    def test_iesg_contact_outside_ietf_stream_is_not_checked(self):
+        rfctobe = RfcToBeFactory(
+            stream=StreamNameFactory(slug="iab"),
+            iesg_contact=DatatrackerPersonFactory(datatracker_id=900003),
+        )
+        rpcapi = self._rpcapi(set())
+
+        self.assertEqual(missing_datatracker_persons(rfctobe, rpcapi=rpcapi), [])
+        rpcapi.get_persons.assert_not_called()
 
 
 class BlockedDispositionTests(TestCase):

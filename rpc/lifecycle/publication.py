@@ -193,6 +193,17 @@ def clear_failed_publication_attempt(rfctobe: RfcToBe):
     PublicationAttempt.objects.filter(rfc_to_be=rfctobe, status="failed").delete()
 
 
+def _describe_api_errors(errors: list[dict]) -> str:
+    """Describe datatracker validation errors, naming the field of each."""
+    descriptions = [
+        f"{err['attr']}: {err.get('detail', err['code'])}"
+        if err.get("attr")
+        else err.get("detail", err["code"])
+        for err in errors
+    ]
+    return "; ".join(descriptions) or "unknown error"
+
+
 @with_rpcapi
 def publish_rfctobe(
     rfctobe: RfcToBe, expected_head: str, *, rpcapi: rpcapi_client.PurpleApi
@@ -294,7 +305,8 @@ def _do_publish_rfctobe(
                     "An unknown datatracker error occurred"
                 ) from api_error
             # Sort out what's going on via error code
-            error_codes = {err["code"] for err in data.get("errors", [])}
+            errors = data.get("errors", [])
+            error_codes = {err["code"] for err in errors}
             if "invalid-draft" in error_codes:
                 raise InvalidDraftError(
                     "Draft name was not recognized by datatracker"
@@ -304,9 +316,7 @@ def _do_publish_rfctobe(
                     "Draft was already published according to datatracker"
                 ) from api_error
             else:
-                raise PublicationError(
-                    f"Publication failed: codes={error_codes}"
-                ) from api_error
+                raise PublicationError(_describe_api_errors(errors)) from api_error
         # Datatracker accepted it, so mark the RfcToBe as published. N.b., we set
         # the published_at timestamp and other publication fields earlier.
         rfctobe.disposition_id = "published"
