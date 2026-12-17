@@ -259,13 +259,25 @@ const columns = [
   columnHelper.accessor('labels', {
     header: 'Labels',
     cell: (data) => {
-      const labels = data.getValue()
-      if (!labels) return undefined
-      return h(
-        'div',
-        { class: 'flex flex-wrap items-center gap-1' },
-        labels.map((label) => h(RpcLabel, { label }))
-      )
+      const labels = data.getValue() ?? []
+      const blockingReasons = data.row.original.blockingReasons ?? []
+      const isBlocked = data.row.original.isBlocked && blockingReasons.length > 0
+      if (labels.length === 0 && !isBlocked) return undefined
+      const badges = labels.map((label) => h(RpcLabel, { label }))
+      if (isBlocked) {
+        const actionholders = data.row.original.actionholderSet
+        const reasons = formatBlockingReasonList(blockingReasons, actionholders).join(', ')
+        const shortReasons = formatBlockingReasonList(blockingReasons, actionholders, 40).join(', ')
+        badges.push(
+          h(BaseBadge, {
+            label: `blocked: ${shortReasons}`,
+            color: 'red',
+            class: 'max-w-56',
+            title: shortReasons === reasons ? undefined : reasons
+          })
+        )
+      }
+      return h('div', { class: 'flex flex-wrap items-center gap-1' }, badges)
     },
     enableSorting: false
   }),
@@ -421,16 +433,6 @@ const columns = [
                 )
               })
             ])
-          ])
-        )
-      }
-
-      const blockingReasons = data.row.original.blockingReasons ?? []
-      if (data.row.original.isBlocked && blockingReasons.length > 0) {
-        listItems.push(
-          h('li', { class: 'flex items-baseline gap-2' }, [
-            h(BaseBadge, { label: 'blocked', color: 'red' }),
-            blockingReasonsList(blockingReasons, data.row.original.actionholderSet)
           ])
         )
       }
