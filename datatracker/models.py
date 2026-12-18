@@ -109,8 +109,7 @@ class DatatrackerPerson(models.Model):
             for person in rpcapi.get_persons(missing):
                 cache.set(f"datatracker_person-{person.id}", person.json())
         except (
-            urllib3.exceptions.MaxRetryError,
-            urllib3.exceptions.NewConnectionError,
+            urllib3.exceptions.HTTPError,
             rpcapi_client.exceptions.ApiException,
         ):
             pass  # Individual _fetch() calls will handle errors on their own
@@ -127,8 +126,7 @@ class DatatrackerPerson(models.Model):
             except rpcapi_client.exceptions.NotFoundException:
                 cached_value = None
             except (
-                urllib3.exceptions.MaxRetryError,
-                urllib3.exceptions.NewConnectionError,
+                urllib3.exceptions.HTTPError,
                 rpcapi_client.exceptions.ApiException,
             ) as exc:
                 # DT unavailable — raise so callers can surface the error
@@ -220,8 +218,7 @@ class Document(models.Model):
             except rpcapi_client.exceptions.NotFoundException:
                 cached_value = None
             except (
-                urllib3.exceptions.MaxRetryError,
-                urllib3.exceptions.NewConnectionError,
+                urllib3.exceptions.HTTPError,
                 rpcapi_client.exceptions.ApiException,
             ) as exc:
                 raise DataTrackerUnavailable() from exc

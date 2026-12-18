@@ -41,6 +41,7 @@ from .api import (
     apply_submission_cluster_membership,
     resolve_rfctobe,
 )
+from .dt_v1_api_utils import DatatrackerFetchFailure
 from .factories import (
     AssignmentFactory,
     ClusterFactory,
@@ -1214,6 +1215,29 @@ class ClusterIsActiveTests(TestCase):
         rtb = self._add(waiting, "in_progress", 1)
         self._not_received_ref(rtb)
         self.assertTrue(ClusterSerializer().get_is_active(waiting))
+
+
+class PublicQueueDatatrackerUnavailableTests(TestCase):
+    def setUp(self):
+        cache.clear()
+
+    def test_queue_returns_503_when_group_lookup_fails(self):
+        RfcToBeFactory(
+            disposition=DispositionNameFactory(slug="in_progress"), group="i2nsf"
+        )
+
+        with (
+            patch(
+                "rpc.dt_v1_api_utils.datatracker_api_get",
+                side_effect=DatatrackerFetchFailure,
+            ),
+            patch("datatracker.rpcapi.get_rpcapi_client"),
+        ):
+            response = self.client.get(
+                "/api/pubq/queue/", headers={"X-Api-Key": "pubq-token"}
+            )
+
+        self.assertEqual(response.status_code, 503)
 
 
 class PublicClusterConsistencyTests(TestCase):
