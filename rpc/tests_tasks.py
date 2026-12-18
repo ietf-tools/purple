@@ -9,7 +9,11 @@ from rpc.factories import RfcToBeFactory
 from rpc.lifecycle.blocked_assignments import get_block_reasons
 from rpc.lifecycle.notifications import SkippedChangeNotification
 from rpc.models import BlockingReason, DocRelationshipName, RpcRelatedDocument
-from rpc.tasks import _compute_deep_references, process_rfctobe_changes_for_queue_task
+from rpc.tasks import (
+    _compute_deep_references,
+    process_rfctobe_changes_for_queue_task,
+    recompute_deep_references_task,
+)
 
 
 class ProcessRfctobeChangesForQueueTaskTests(TestCase):
@@ -90,3 +94,40 @@ class ComputeDeepReferencesTests(TestCase):
         self.compute({2: [3], 3: [1, 2]})
 
         self.assertEqual(self.deep_refs(), set())
+
+
+class RecomputeDeepReferencesTaskTests(TestCase):
+    def test_recomputes_documents_with_1g_references(self):
+        source = RfcToBeFactory(draft__datatracker_id=1)
+        target = RfcToBeFactory(draft__datatracker_id=2)
+        RfcToBeFactory(draft__datatracker_id=3)
+        missing = DocumentFactory(datatracker_id=4, name="draft-4", pages=1)
+        RpcRelatedDocument.objects.create(
+            source=source,
+            relationship_id=DocRelationshipName.REFQUEUE_RELATIONSHIP_SLUG,
+            target_rfctobe=target,
+        )
+        refs_by_id = {2: [3], 3: [4]}
+        rpcapi = Mock()
+        rpcapi.get_draft_references.side_effect = lambda dt_id: [
+            rpcapi_client.Reference(id=ref_id, name=f"draft-{ref_id}")
+            for ref_id in refs_by_id.get(dt_id, [])
+        ]
+
+        with patch("datatracker.rpcapi.get_rpcapi_client", return_value=rpcapi):
+            retval = recompute_deep_references_task()
+
+        self.assertEqual(retval, "Deep references recomputed: 1 ok, 0 failed")
+        self.assertTrue(
+            RpcRelatedDocument.objects.filter(
+                source=source,
+                relationship_id=DocRelationshipName.NOT_RECEIVED_3G_RELATIONSHIP_SLUG,
+                target_document=missing,
+            ).exists()
+        )
+        self.assertTrue(
+            source.rfctobeblockingreason_set.filter(
+                reason_id=BlockingReason.REFERENCE_NOT_RECEIVED_3G,
+                resolved__isnull=True,
+            ).exists()
+        )

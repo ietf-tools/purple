@@ -27,6 +27,7 @@ from .lifecycle.publication import (
 )
 from .lifecycle.repo import GithubRepository
 from .models import (
+    DispositionName,
     DocRelationshipName,
     MailMessage,
     MetadataValidationResults,
@@ -438,6 +439,38 @@ def _compute_deep_references(
                     target_document=draft_3g,
                 )
                 received_dt_ids.add(ref_3g.id)
+
+
+@shared_task
+def recompute_deep_references_task():
+    """Recompute the 2G and 3G references of every active document.
+
+    A document's 2G/3G references are otherwise only recomputed when its own 1G
+    references change, not when documents further down the chain do.
+    """
+    recomputed = 0
+    failed = 0
+    for rfc in RfcToBe.objects.filter(
+        disposition_id__in=DispositionName.ACTIVE_SLUGS
+    ).order_by("pk"):
+        ref_1g = RpcRelatedDocument.objects.filter(
+            source=rfc,
+            relationship__slug__in=[
+                DocRelationshipName.NOT_RECEIVED_RELATIONSHIP_SLUG,
+                DocRelationshipName.REFQUEUE_RELATIONSHIP_SLUG,
+            ],
+        ).first()
+        if ref_1g is None:
+            continue
+        try:
+            _compute_deep_references(ref_1g.pk)
+            update_block_reasons(rfc)
+        except Exception:
+            logger.exception("Error recomputing deep references for rfc %s", rfc.pk)
+            failed += 1
+        else:
+            recomputed += 1
+    return f"Deep references recomputed: {recomputed} ok, {failed} failed"
 
 
 @shared_task(base=RetryTask, autoretry_for=(DataTrackerUnavailable,))
