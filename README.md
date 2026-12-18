@@ -39,18 +39,18 @@
 
 1. Clone this repository locally.
 2. Clone the [ietf-tools/datatracker](https://github.com/ietf-tools/datatracker) repository into another directory. Check out the `main` branch, start the Docker environment, and start the dev server.
-3. [Obtain an xfer database dump](#obtain-an-xfer-database-dump) _(optional, and not generally available)_
+3. [Obtain a database dump](#obtain-a-database-dump) _(optional, and not generally available)_
 4. Continue using the steps for your preferred IDE:
    - [Visual Studio Code](#using-vs-code)
    - [Generic](#using-generic)
 5. [Create demo data](#create-demo-data) if you have not already
 
-## Obtain an xfer Database Dump
+## Obtain a Database Dump
 
 This step is required if you need a populated database to work with. In addition to the steps here, the datatracker's database needs to be populated with a compatible dataset. Instructions for that are TBD.
 
 1. Open a shell _on the host_ (not in the docker container) and navigate to the project root directory.
-2. Run `./refresh_xfer_dump.sh`. This will prompt you to authenticate with Azure and download the most recent xfer dump.
+2. Run `./refresh_db_dump.sh`. This will prompt you to authenticate with Azure and download the most recent database dump.
 
 To return to an empty DB as a starting point, remove the `purple.dump` and rebuild your docker environment.
 
@@ -101,17 +101,17 @@ Access Mailpit from http://localhost:8025/
 - Run Dev Server: `npm run dev`
 - Generate Production Build: `npm run build`
 
-## Using rfced-xfer data
+## Using a database dump
 
 ### Obtaining or updating a database dump
 
-To obtain or update your rfced-xfer database dump, on the host (i.e., _outside_ the docker container) run
+To obtain or update your database dump, on the host (i.e., _outside_ the docker container) run
 
 ```sh
-./refresh_xfer_dump.sh
+./refresh_db_dump.sh
 ```
 
-This will prompt you to log in to Azure if necessary, then download the latest xfer dump.
+This will prompt you to log in to Azure if necessary, then download the latest database dump.
 
 ### Loading a new database dump
 
@@ -125,7 +125,7 @@ This will destroy your db container and its data, then build a new one using the
 
 ### Returning to an empty database
 
-To start over with an empty database after using an rfced-xfer dump
+To start over with an empty database after using a database dump
 
 1. Remove the file `purple.dump`
 2. Follow the steps to [load a new database dump](#loading-a-new-database-dump)
