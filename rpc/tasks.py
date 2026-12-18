@@ -2,6 +2,7 @@
 import rpcapi_client
 from celery import shared_task
 from celery.utils.log import get_task_logger
+from django.db import transaction
 from django.db.models import F
 from django.utils import timezone
 
@@ -304,6 +305,7 @@ def update_blocked_assignments_for_in_progress_rfcs_task():
 
 
 @with_rpcapi
+@transaction.atomic
 def _compute_deep_references(
     related_doc_id: int,
     *,
@@ -313,7 +315,8 @@ def _compute_deep_references(
 
     Called when a 1G (not-received or refqueue) relationship is created or
     updated.  Deletes all existing auto-computed 2G/3G relationships for the
-    source and rebuilds them from scratch.
+    source and rebuilds them from scratch, in one transaction so a failed
+    Datatracker call keeps the previous relationships.
     """
     related_doc = RpcRelatedDocument.objects.select_related("source").get(
         pk=related_doc_id
@@ -478,6 +481,8 @@ def compute_deep_references_task(related_doc_id: int):
     """Celery task to asynchronously compute 2G and 3G not-received references."""
     try:
         _compute_deep_references(related_doc_id)
+    except DataTrackerUnavailable:
+        raise  # let autoretry_for retry the task
     except Exception as e:
         logger.error(
             "Error computing deep references for RpcRelatedDocument %d: %s",

@@ -2,15 +2,18 @@
 from unittest.mock import Mock, patch
 
 import rpcapi_client
+from celery.exceptions import Retry
 from django.test import TestCase
 
 from datatracker.factories import DocumentFactory
+from datatracker.rpcapi import DataTrackerUnavailable
 from rpc.factories import RfcToBeFactory
 from rpc.lifecycle.blocked_assignments import get_block_reasons
 from rpc.lifecycle.notifications import SkippedChangeNotification
 from rpc.models import BlockingReason, DocRelationshipName, RpcRelatedDocument
 from rpc.tasks import (
     _compute_deep_references,
+    compute_deep_references_task,
     process_rfctobe_changes_for_queue_task,
     recompute_deep_references_task,
 )
@@ -89,6 +92,43 @@ class ComputeDeepReferencesTests(TestCase):
                 )
             },
         )
+
+    def test_datatracker_failure_keeps_existing_references(self):
+        missing = DocumentFactory(datatracker_id=5, name="draft-5", pages=1)
+        RpcRelatedDocument.objects.create(
+            source=self.source,
+            relationship_id=DocRelationshipName.NOT_RECEIVED_2G_RELATIONSHIP_SLUG,
+            target_document=missing,
+        )
+        rpcapi = Mock()
+        rpcapi.get_draft_references.side_effect = rpcapi_client.ApiException(status=503)
+
+        with self.assertRaises(DataTrackerUnavailable):
+            _compute_deep_references(self.ref_1g.pk, rpcapi=rpcapi)
+
+        self.assertEqual(
+            self.deep_refs(),
+            {
+                (
+                    DocRelationshipName.NOT_RECEIVED_2G_RELATIONSHIP_SLUG,
+                    missing.datatracker_id,
+                )
+            },
+        )
+
+    def test_task_retries_when_datatracker_unavailable(self):
+        with (
+            patch(
+                "rpc.tasks._compute_deep_references",
+                side_effect=DataTrackerUnavailable,
+            ),
+            patch.object(
+                compute_deep_references_task, "retry", side_effect=Retry
+            ) as retry,
+        ):
+            compute_deep_references_task.apply(args=[self.ref_1g.pk])
+
+        retry.assert_called_once()
 
     def test_queued_2g_with_received_references_adds_nothing(self):
         self.compute({2: [3], 3: [1, 2]})
