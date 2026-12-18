@@ -347,19 +347,26 @@ def _compute_deep_references(
     )
 
     # Seed received_dt_ids with all 1G target IDs so they are not re-added as 2G/3G.
-    received_dt_ids: set[int] = set(received_dt_ids_list)
+    first_gen_dt_ids: set[int] = set()
     for ref in refs_1g:
         if (
             ref.target_document is not None
             and ref.target_document.datatracker_id is not None
         ):
-            received_dt_ids.add(ref.target_document.datatracker_id)
+            first_gen_dt_ids.add(ref.target_document.datatracker_id)
         elif (
             ref.target_rfctobe is not None
             and ref.target_rfctobe.draft is not None
             and ref.target_rfctobe.draft.datatracker_id is not None
         ):
-            received_dt_ids.add(ref.target_rfctobe.draft.datatracker_id)
+            first_gen_dt_ids.add(ref.target_rfctobe.draft.datatracker_id)
+    received_dt_ids: set[int] = received_dt_ids_list | first_gen_dt_ids
+
+    # A 2G draft in the queue is not stored, but its own references can still be
+    # missing, so it is walked for 3G like a stored one.
+    walked_2g_ids: set[int] = set(first_gen_dt_ids)
+    if source.draft is not None and source.draft.datatracker_id is not None:
+        walked_2g_ids.add(source.draft.datatracker_id)
 
     for ref in refs_1g:
         if ref.target_document is not None:
@@ -378,11 +385,14 @@ def _compute_deep_references(
 
         with datatracker_api():
             refs_2g = rpcapi.get_draft_references(target_dt_id) or []
-        created_2g_ids: list[int] = []
+        walk_3g_ids: list[int] = []
 
         for ref_2g in refs_2g:
             # prevent duplicate processing of same 2G
             if ref_2g.id in received_dt_ids:
+                if ref_2g.id in received_dt_ids_list and ref_2g.id not in walked_2g_ids:
+                    walked_2g_ids.add(ref_2g.id)
+                    walk_3g_ids.append(ref_2g.id)
                 continue
 
             draft_2g = Document.objects.filter(
@@ -398,13 +408,13 @@ def _compute_deep_references(
 
             RpcRelatedDocument.objects.get_or_create(
                 source=source,
-                relationship=DocRelationshipName.NOT_RECEIVED_2G_RELATIONSHIP_SLUG,
+                relationship_id=DocRelationshipName.NOT_RECEIVED_2G_RELATIONSHIP_SLUG,
                 target_document=draft_2g,
             )
             received_dt_ids.add(ref_2g.id)
-            created_2g_ids.append(ref_2g.id)
+            walk_3g_ids.append(ref_2g.id)
 
-        for ref_2g_id in created_2g_ids:
+        for ref_2g_id in walk_3g_ids:
             with datatracker_api():
                 refs_3g = rpcapi.get_draft_references(ref_2g_id) or []
             for ref_3g in refs_3g:
@@ -424,7 +434,7 @@ def _compute_deep_references(
 
                 RpcRelatedDocument.objects.get_or_create(
                     source=source,
-                    relationship=DocRelationshipName.NOT_RECEIVED_3G_RELATIONSHIP_SLUG,
+                    relationship_id=DocRelationshipName.NOT_RECEIVED_3G_RELATIONSHIP_SLUG,
                     target_document=draft_3g,
                 )
                 received_dt_ids.add(ref_3g.id)
