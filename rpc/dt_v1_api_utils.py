@@ -9,6 +9,8 @@ import requests
 from django.conf import settings
 from django.core.cache import cache
 
+from datatracker.rpcapi import DataTrackerUnavailable
+
 
 class DatatrackerFetchFailure(Exception):
     pass
@@ -81,8 +83,14 @@ def datatracker_group_list_email(acronym: str) -> str | None:
 
 
 def datatracker_group_name(acronym: str) -> str | None:
-    """Return the full name of a group, or None if not found."""
-    obj = _fetch_group_object(acronym)
+    """Return the full name of a group, or None if not found.
+
+    Raises DataTrackerUnavailable if the datatracker cannot be queried.
+    """
+    try:
+        obj = _fetch_group_object(acronym)
+    except DatatrackerFetchFailure as err:
+        raise DataTrackerUnavailable() from err
     return obj.get("name") or None if obj else None
 
 
