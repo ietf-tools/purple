@@ -22,8 +22,7 @@ def datatracker_api():
     try:
         yield
     except (
-        urllib3.exceptions.MaxRetryError,
-        urllib3.exceptions.NewConnectionError,
+        urllib3.exceptions.HTTPError,
         rpcapi_client.exceptions.ApiException,
     ) as exc:
         raise DataTrackerUnavailable() from exc
