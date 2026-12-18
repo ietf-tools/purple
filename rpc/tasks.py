@@ -2,6 +2,7 @@
 import rpcapi_client
 from celery import shared_task
 from celery.utils.log import get_task_logger
+from django.db import transaction
 from django.db.models import F
 from django.utils import timezone
 
@@ -27,6 +28,7 @@ from .lifecycle.publication import (
 )
 from .lifecycle.repo import GithubRepository
 from .models import (
+    DispositionName,
     DocRelationshipName,
     MailMessage,
     MetadataValidationResults,
@@ -303,6 +305,7 @@ def update_blocked_assignments_for_in_progress_rfcs_task():
 
 
 @with_rpcapi
+@transaction.atomic
 def _compute_deep_references(
     related_doc_id: int,
     *,
@@ -312,7 +315,8 @@ def _compute_deep_references(
 
     Called when a 1G (not-received or refqueue) relationship is created or
     updated.  Deletes all existing auto-computed 2G/3G relationships for the
-    source and rebuilds them from scratch.
+    source and rebuilds them from scratch, in one transaction so a failed
+    Datatracker call keeps the previous relationships.
     """
     related_doc = RpcRelatedDocument.objects.select_related("source").get(
         pk=related_doc_id
@@ -347,19 +351,26 @@ def _compute_deep_references(
     )
 
     # Seed received_dt_ids with all 1G target IDs so they are not re-added as 2G/3G.
-    received_dt_ids: set[int] = set(received_dt_ids_list)
+    first_gen_dt_ids: set[int] = set()
     for ref in refs_1g:
         if (
             ref.target_document is not None
             and ref.target_document.datatracker_id is not None
         ):
-            received_dt_ids.add(ref.target_document.datatracker_id)
+            first_gen_dt_ids.add(ref.target_document.datatracker_id)
         elif (
             ref.target_rfctobe is not None
             and ref.target_rfctobe.draft is not None
             and ref.target_rfctobe.draft.datatracker_id is not None
         ):
-            received_dt_ids.add(ref.target_rfctobe.draft.datatracker_id)
+            first_gen_dt_ids.add(ref.target_rfctobe.draft.datatracker_id)
+    received_dt_ids: set[int] = received_dt_ids_list | first_gen_dt_ids
+
+    # A 2G draft in the queue is not stored, but its own references can still be
+    # missing, so it is walked for 3G like a stored one.
+    walked_2g_ids: set[int] = set(first_gen_dt_ids)
+    if source.draft is not None and source.draft.datatracker_id is not None:
+        walked_2g_ids.add(source.draft.datatracker_id)
 
     for ref in refs_1g:
         if ref.target_document is not None:
@@ -378,11 +389,14 @@ def _compute_deep_references(
 
         with datatracker_api():
             refs_2g = rpcapi.get_draft_references(target_dt_id) or []
-        created_2g_ids: list[int] = []
+        walk_3g_ids: list[int] = []
 
         for ref_2g in refs_2g:
             # prevent duplicate processing of same 2G
             if ref_2g.id in received_dt_ids:
+                if ref_2g.id in received_dt_ids_list and ref_2g.id not in walked_2g_ids:
+                    walked_2g_ids.add(ref_2g.id)
+                    walk_3g_ids.append(ref_2g.id)
                 continue
 
             draft_2g = Document.objects.filter(
@@ -398,13 +412,13 @@ def _compute_deep_references(
 
             RpcRelatedDocument.objects.get_or_create(
                 source=source,
-                relationship=DocRelationshipName.NOT_RECEIVED_2G_RELATIONSHIP_SLUG,
+                relationship_id=DocRelationshipName.NOT_RECEIVED_2G_RELATIONSHIP_SLUG,
                 target_document=draft_2g,
             )
             received_dt_ids.add(ref_2g.id)
-            created_2g_ids.append(ref_2g.id)
+            walk_3g_ids.append(ref_2g.id)
 
-        for ref_2g_id in created_2g_ids:
+        for ref_2g_id in walk_3g_ids:
             with datatracker_api():
                 refs_3g = rpcapi.get_draft_references(ref_2g_id) or []
             for ref_3g in refs_3g:
@@ -424,10 +438,42 @@ def _compute_deep_references(
 
                 RpcRelatedDocument.objects.get_or_create(
                     source=source,
-                    relationship=DocRelationshipName.NOT_RECEIVED_3G_RELATIONSHIP_SLUG,
+                    relationship_id=DocRelationshipName.NOT_RECEIVED_3G_RELATIONSHIP_SLUG,
                     target_document=draft_3g,
                 )
                 received_dt_ids.add(ref_3g.id)
+
+
+@shared_task
+def recompute_deep_references_task():
+    """Recompute the 2G and 3G references of every active document.
+
+    A document's 2G/3G references are otherwise only recomputed when its own 1G
+    references change, not when documents further down the chain do.
+    """
+    recomputed = 0
+    failed = 0
+    for rfc in RfcToBe.objects.filter(
+        disposition_id__in=DispositionName.ACTIVE_SLUGS
+    ).order_by("pk"):
+        ref_1g = RpcRelatedDocument.objects.filter(
+            source=rfc,
+            relationship__slug__in=[
+                DocRelationshipName.NOT_RECEIVED_RELATIONSHIP_SLUG,
+                DocRelationshipName.REFQUEUE_RELATIONSHIP_SLUG,
+            ],
+        ).first()
+        if ref_1g is None:
+            continue
+        try:
+            _compute_deep_references(ref_1g.pk)
+            update_block_reasons(rfc)
+        except Exception:
+            logger.exception("Error recomputing deep references for rfc %s", rfc.pk)
+            failed += 1
+        else:
+            recomputed += 1
+    return f"Deep references recomputed: {recomputed} ok, {failed} failed"
 
 
 @shared_task(base=RetryTask, autoretry_for=(DataTrackerUnavailable,))
@@ -435,6 +481,8 @@ def compute_deep_references_task(related_doc_id: int):
     """Celery task to asynchronously compute 2G and 3G not-received references."""
     try:
         _compute_deep_references(related_doc_id)
+    except DataTrackerUnavailable:
+        raise  # let autoretry_for retry the task
     except Exception as e:
         logger.error(
             "Error computing deep references for RpcRelatedDocument %d: %s",
