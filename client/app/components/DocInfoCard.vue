@@ -39,7 +39,12 @@
             <div v-if="rfcToBe.disposition?.slug === 'in_progress'" class="flex items-center gap-2">
               <template v-if="rfcToBe.blockingReasons?.some((r) => r.resolved == null)">
                 <BaseBadge
-                  label="blocked"
+                  v-if="rfcToBe.rpcProcessing"
+                  label="RPC Processing"
+                  color="sky"
+                  title="The RPC is working on input received during final review. This time counts as RPC work time." />
+                <BaseBadge
+                  :label="rfcToBe.rpcProcessing ? 'partly blocked' : 'blocked'"
                   color="red"
                   title="The RPC is waiting on outside input, such as authors, an action holder, or missing normative references." />
                 <ul class="list-disc list-inside text-xs text-gray-500 leading-tight">
