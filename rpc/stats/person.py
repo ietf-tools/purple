@@ -28,6 +28,16 @@ ROLE_ROWS = (
 )
 
 
+# Roles shared on their own; the editor roles are shared together, split as above.
+SINGLE_ROLES = (
+    "enqueuer",
+    "formatting",
+    "ref_checker",
+    "final_review_editor",
+    "publisher",
+)
+
+
 def _done_assignments():
     """Return completed assignments, annotated with when they were first done."""
     HistoricalAssignment = Assignment.history.model
@@ -82,8 +92,8 @@ def person_stats(
     completion. The other roles count published documents, dated by
     publication. ``start`` and ``end`` are inclusive; either may be None for an
     open end. Labels are those in use. Shares compare the person with all
-    published documents in the period that have a completed assignment for the
-    same roles.
+    documents counted the same way that have a completed assignment for the
+    same roles, and cover each role the person completed.
     """
     done = _done_assignments().exclude(rfc_to_be__disposition_id="withdrawn")
     published = done.filter(rfc_to_be__disposition_id=DispositionName.PUBLISHED).filter(
@@ -100,14 +110,19 @@ def person_stats(
         if assignee_id == person_id:
             mine_roles.setdefault(doc_id, set()).add(role_id)
 
-    enqueued = set(
-        done.filter(person_id=person_id, role_id="enqueuer")
+    all_enqueued: set[int] = set()
+    enqueued: set[int] = set()
+    for doc_id, assignee_id in (
+        done.filter(role_id="enqueuer")
         .filter(_in_range("completed_at", start, end))
-        .values_list("rfc_to_be_id", flat=True)
-    )
+        .values_list("rfc_to_be_id", "person_id")
+    ):
+        all_enqueued.add(doc_id)
+        if assignee_id == person_id:
+            enqueued.add(doc_id)
 
     pages = dict(
-        RfcToBe.objects.filter(pk__in=set(all_roles) | enqueued).values_list(
+        RfcToBe.objects.filter(pk__in=set(all_roles) | all_enqueued).values_list(
             "pk", "pages"
         )
     )
@@ -116,7 +131,7 @@ def person_stats(
         return sum(pages.get(pk) or 0 for pk in doc_ids)
 
     docs_by_row: dict[str, set[int]] = {"enqueuer": enqueued}
-    for role in ("formatting", "ref_checker", "final_review_editor", "publisher"):
+    for role in SINGLE_ROLES[1:]:
         docs_by_row[role] = {pk for pk, roles in mine_roles.items() if role in roles}
     docs_by_row.update(_editor_split(mine_roles))
     docs_by_row[EDITOR_TOTAL] = (
@@ -155,7 +170,24 @@ def person_stats(
     editor_docs = {
         pk for pk, r in all_roles.items() if r & {"first_editor", "second_editor"}
     }
-    publisher_docs = {pk for pk, r in all_roles.items() if "publisher" in r}
+    role_shares = []
+    for key, name in ROLE_ROWS:
+        if key not in SINGLE_ROLES or not docs_by_row[key]:
+            continue
+        if key == "enqueuer":
+            total = all_enqueued
+        else:
+            total = {pk for pk, r in all_roles.items() if key in r}
+        role_shares.append(
+            {
+                "key": key,
+                "name": name,
+                "total_documents": len(total),
+                "total_pages": page_sum(total),
+                "documents": len(docs_by_row[key]),
+                "pages": page_sum(docs_by_row[key]),
+            }
+        )
 
     return {
         "start": start,
@@ -180,10 +212,5 @@ def person_stats(
                 if key in (FIRST_EDITOR_ONLY, SECOND_EDITOR_ONLY, COMBINED_EDITOR)
             ],
         },
-        "publisher_share": {
-            "total_documents": len(publisher_docs),
-            "total_pages": page_sum(publisher_docs),
-            "documents": len(docs_by_row["publisher"]),
-            "pages": page_sum(docs_by_row["publisher"]),
-        },
+        "role_shares": role_shares,
     }

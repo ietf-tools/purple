@@ -511,9 +511,11 @@ class PersonEditorShareSerializer(serializers.Serializer):
     parts = PersonStatsRoleSerializer(many=True)
 
 
-class PersonPublisherShareSerializer(serializers.Serializer):
-    """A person's publisher documents and pages against all published ones."""
+class PersonRoleShareSerializer(serializers.Serializer):
+    """A person's documents and pages in one role against all in that role."""
 
+    key = serializers.CharField()
+    name = serializers.CharField()
     total_documents = serializers.IntegerField()
     total_pages = serializers.IntegerField()
     documents = serializers.IntegerField()
@@ -532,7 +534,7 @@ class PersonStatsSerializer(serializers.Serializer):
     labels = PersonStatsLabelSerializer(many=True)
     clustered_documents = serializers.IntegerField()
     editor_share = PersonEditorShareSerializer()
-    publisher_share = PersonPublisherShareSerializer()
+    role_shares = PersonRoleShareSerializer(many=True)
 
 
 class PersonStatsQuerySerializer(serializers.Serializer):

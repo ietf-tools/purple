@@ -89,48 +89,58 @@
       </table>
       <p v-else class="mt-2 text-sm text-gray-500 dark:text-neutral-400">No labels.</p>
 
-      <h3 class="mt-6 text-sm font-semibold text-gray-900 dark:text-neutral-200">
-        Share of Documents Published
-      </h3>
-      <p class="text-sm text-gray-500 dark:text-neutral-400">
-        Of the {{ stats.editorShare.totalDocuments }} documents ({{ stats.editorShare.totalPages }}
-        pages) published with a first or second edit in Purple, the share as First, Second, or
-        Combined Editor.
-      </p>
-      <div class="mt-3 grid max-w-4xl gap-6 sm:grid-cols-2">
-        <ShareBar
-          :parts="editorParts('documents')"
-          :total="stats.editorShare.totalDocuments"
-          caption="of documents"
-          other-name="Other editors" />
-        <ShareBar
-          :parts="editorParts('pages')"
-          :total="stats.editorShare.totalPages"
-          caption="of pages"
-          other-name="Other editors" />
-      </div>
+      <template v-if="editorParts('documents').some((p) => p.value > 0)">
+        <h3 class="mt-6 text-sm font-semibold text-gray-900 dark:text-neutral-200">
+          Share of Documents Published
+        </h3>
+        <p class="text-sm text-gray-500 dark:text-neutral-400">
+          Of the {{ stats.editorShare.totalDocuments }} documents ({{
+            stats.editorShare.totalPages
+          }}
+          pages) published with a first or second edit in Purple, the share as First, Second, or
+          Combined Editor.
+        </p>
+        <div class="mt-3 grid max-w-4xl gap-6 sm:grid-cols-2">
+          <ShareBar
+            :parts="editorParts('documents')"
+            :total="stats.editorShare.totalDocuments"
+            caption="of documents"
+            other-name="Other editors" />
+          <ShareBar
+            :parts="editorParts('pages')"
+            :total="stats.editorShare.totalPages"
+            caption="of pages"
+            other-name="Other editors" />
+        </div>
+      </template>
 
-      <h3 class="mt-6 text-sm font-semibold text-gray-900 dark:text-neutral-200">
-        Publisher Role Share
-      </h3>
-      <p class="text-sm text-gray-500 dark:text-neutral-400">
-        Of the {{ stats.publisherShare.totalDocuments }} documents published by a publisher in
-        Purple, the share published by this person.
-      </p>
-      <div class="mt-3 grid max-w-4xl gap-6 sm:grid-cols-2">
-        <ShareBar
-          :parts="[
-            { key: 'publisher', name: 'As Publisher', value: stats.publisherShare.documents }
-          ]"
-          :total="stats.publisherShare.totalDocuments"
-          caption="of documents"
-          other-name="Other publishers" />
-        <ShareBar
-          :parts="[{ key: 'publisher', name: 'As Publisher', value: stats.publisherShare.pages }]"
-          :total="stats.publisherShare.totalPages"
-          caption="of pages"
-          other-name="Other publishers" />
-      </div>
+      <template v-for="share in stats.roleShares" :key="share.key">
+        <h3 class="mt-6 text-sm font-semibold text-gray-900 dark:text-neutral-200">
+          {{ share.name }} Share
+        </h3>
+        <p class="text-sm text-gray-500 dark:text-neutral-400">
+          <template v-if="share.key === 'enqueuer'">
+            Of the {{ share.totalDocuments }} documents enqueued in the period, the share enqueued
+            by this person.
+          </template>
+          <template v-else>
+            Of the {{ share.totalDocuments }} documents published with a completed
+            {{ share.name }} assignment in Purple, the share done by this person.
+          </template>
+        </p>
+        <div class="mt-3 grid max-w-4xl gap-6 sm:grid-cols-2">
+          <ShareBar
+            :parts="[{ key: share.key, name: `As ${share.name}`, value: share.documents }]"
+            :total="share.totalDocuments"
+            caption="of documents"
+            :other-name="`Others as ${share.name}`" />
+          <ShareBar
+            :parts="[{ key: share.key, name: `As ${share.name}`, value: share.pages }]"
+            :total="share.totalPages"
+            caption="of pages"
+            :other-name="`Others as ${share.name}`" />
+        </div>
+      </template>
     </template>
   </div>
 </template>

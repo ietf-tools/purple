@@ -5943,11 +5943,15 @@ components:
         - parts
         - total_documents
         - total_pages
-    PersonPublisherShare:
+    PersonRoleShare:
       type: object
-      description: A person's publisher documents and pages against all published
-        ones.
+      description: A person's documents and pages in one role against all in that
+        role.
       properties:
+        key:
+          type: string
+        name:
+          type: string
         total_documents:
           type: integer
         total_pages:
@@ -5958,6 +5962,8 @@ components:
           type: integer
       required:
         - documents
+        - key
+        - name
         - pages
         - total_documents
         - total_pages
@@ -5991,14 +5997,16 @@ components:
           type: integer
         editor_share:
           $ref: "#/components/schemas/PersonEditorShare"
-        publisher_share:
-          $ref: "#/components/schemas/PersonPublisherShare"
+        role_shares:
+          type: array
+          items:
+            $ref: "#/components/schemas/PersonRoleShare"
       required:
         - clustered_documents
         - editor_share
         - end
         - labels
-        - publisher_share
+        - role_shares
         - roles
         - start
         - unique_documents

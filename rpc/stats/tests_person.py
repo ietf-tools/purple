@@ -111,9 +111,27 @@ class PersonStatsTests(TestCase):
         assert (editor["total_documents"], editor["total_pages"]) == (3, 60)
         parts = {p["key"]: p["documents"] for p in editor["parts"]}
         assert parts == {"first_editor": 1, "second_editor": 0, "combined_editor": 1}
-        publisher = stats["publisher_share"]
-        assert (publisher["total_documents"], publisher["total_pages"]) == (2, 50)
-        assert (publisher["documents"], publisher["pages"]) == (1, 20)
+        # One share per role I completed outside the editor split.
+        shares = {
+            r["key"]: (
+                r["documents"],
+                r["pages"],
+                r["total_documents"],
+                r["total_pages"],
+            )
+            for r in stats["role_shares"]
+        }
+        assert shares == {
+            "enqueuer": (1, 5, 1, 5),
+            "publisher": (1, 20, 2, 50),  # d2 of d2, d3
+        }
+
+    def test_enqueuer_share_counts_unpublished_docs(self):
+        done(self.d5, "enqueuer", self.other, dt(2026, 3, 1))
+        stats = person_stats(self.me.pk, datetime.date(2026, 1, 1), None)
+        enqueuer = next(r for r in stats["role_shares"] if r["key"] == "enqueuer")
+        assert (enqueuer["documents"], enqueuer["total_documents"]) == (1, 2)
+        assert (enqueuer["pages"], enqueuer["total_pages"]) == (5, 55)
 
     def test_period_bounds_are_inclusive(self):
         stats = person_stats(
