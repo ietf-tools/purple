@@ -34,8 +34,8 @@
 
     <template v-else-if="stats">
       <p class="mt-4 text-sm text-gray-500 dark:text-neutral-400">
-        Documents and pages completed, by role. All roles except Enqueuer count published documents
-        only, by publication date; Enqueuer counts completed assignments by completion date.
+        Documents and pages completed, by role. All roles except Enqueuer count documents published
+        in the selected period; Enqueuer counts assignments completed in the selected period.
         Combined Editor means the same person did the first and the second edit.
       </p>
 
@@ -67,8 +67,8 @@
       </h3>
       <p class="text-sm text-gray-500 dark:text-neutral-400">
         Across {{ stats.uniqueDocuments }} unique documents ({{ stats.uniquePublished }} published,
-        {{ stats.uniqueEnqueued }} enqueued). {{ stats.clusteredDocuments }} of them are in a
-        cluster.
+        {{ stats.uniqueEnqueued }} enqueued in the selected period).
+        {{ stats.clusteredDocuments }} of them are in a cluster.
       </p>
       <table v-if="stats.labels.length" class="mt-2 w-full max-w-md text-sm">
         <thead>
@@ -97,8 +97,8 @@
           Of the {{ stats.editorShare.totalDocuments }} documents ({{
             stats.editorShare.totalPages
           }}
-          pages) published with a first or second edit in Purple, the share as First, Second, or
-          Combined Editor.
+          pages) published in the selected period with a first or second edit in Purple, the share
+          as First, Second, or Combined Editor.
         </p>
         <div class="mt-3 grid max-w-4xl gap-6 sm:grid-cols-2">
           <ShareBar
@@ -120,12 +120,12 @@
         </h3>
         <p class="text-sm text-gray-500 dark:text-neutral-400">
           <template v-if="share.key === 'enqueuer'">
-            Of the {{ share.totalDocuments }} documents enqueued in the period, the share enqueued
-            by this person.
+            Of the {{ share.totalDocuments }} documents enqueued in the selected period, the share
+            enqueued by this person.
           </template>
           <template v-else>
-            Of the {{ share.totalDocuments }} documents published with a completed
-            {{ share.name }} assignment in Purple, the share done by this person.
+            Of the {{ share.totalDocuments }} documents published in the selected period with a
+            completed {{ share.name }} assignment in Purple, the share done by this person.
           </template>
         </p>
         <div class="mt-3 grid max-w-4xl gap-6 sm:grid-cols-2">
