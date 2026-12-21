@@ -485,6 +485,70 @@ class QueueCountStatsSerializer(serializers.Serializer):
     periods = QueueCountStatPeriodSerializer(many=True)
 
 
+class PersonStatsRoleSerializer(serializers.Serializer):
+    """Documents and pages a person completed in one role."""
+
+    key = serializers.CharField()
+    name = serializers.CharField()
+    documents = serializers.IntegerField()
+    pages = serializers.IntegerField()
+
+
+class PersonStatsLabelSerializer(serializers.Serializer):
+    """Number of a person's documents carrying one label."""
+
+    slug = serializers.CharField()
+    text = serializers.CharField()
+    color = serializers.CharField()
+    documents = serializers.IntegerField()
+
+
+class PersonEditorShareSerializer(serializers.Serializer):
+    """A person's editor documents and pages against all published ones."""
+
+    total_documents = serializers.IntegerField()
+    total_pages = serializers.IntegerField()
+    parts = PersonStatsRoleSerializer(many=True)
+
+
+class PersonPublisherShareSerializer(serializers.Serializer):
+    """A person's publisher documents and pages against all published ones."""
+
+    total_documents = serializers.IntegerField()
+    total_pages = serializers.IntegerField()
+    documents = serializers.IntegerField()
+    pages = serializers.IntegerField()
+
+
+class PersonStatsSerializer(serializers.Serializer):
+    """Work statistics for one RPC person within a period."""
+
+    start = serializers.DateField(allow_null=True)
+    end = serializers.DateField(allow_null=True)
+    roles = PersonStatsRoleSerializer(many=True)
+    unique_documents = serializers.IntegerField()
+    unique_published = serializers.IntegerField()
+    unique_enqueued = serializers.IntegerField()
+    labels = PersonStatsLabelSerializer(many=True)
+    clustered_documents = serializers.IntegerField()
+    editor_share = PersonEditorShareSerializer()
+    publisher_share = PersonPublisherShareSerializer()
+
+
+class PersonStatsQuerySerializer(serializers.Serializer):
+    """Optional inclusive date range for person statistics."""
+
+    start = serializers.DateField(required=False)
+    end = serializers.DateField(required=False)
+
+    def validate(self, attrs):
+        start = attrs.get("start")
+        end = attrs.get("end")
+        if start and end and start > end:
+            raise serializers.ValidationError("start must not be after end.")
+        return attrs
+
+
 class PublishedStreamStatusCountSerializer(serializers.Serializer):
     """Count of RFCs published for one (stream, status) cell of a period."""
 

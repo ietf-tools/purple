@@ -218,6 +218,9 @@
             </div>
           </template>
         </CollapsibleCard>
+        <CollapsibleCard title="Statistics" storage-key="team-member-stats">
+          <PersonStats :person-id="personId" />
+        </CollapsibleCard>
       </div>
     </div>
   </div>
