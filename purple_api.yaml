@@ -3093,6 +3093,38 @@ paths:
               schema:
                 $ref: "#/components/schemas/RpcPerson"
           description: ""
+  /api/rpc/rpc_person/{id}/stats/:
+    get:
+      operationId: rpc_person_stats
+      description: Documents and pages the person completed, by role, within a period.
+      parameters:
+        - in: query
+          name: end
+          schema:
+            type: string
+            format: date
+        - in: path
+          name: id
+          schema:
+            type: integer
+          description: A unique integer value identifying this rpc person.
+          required: true
+        - in: query
+          name: start
+          schema:
+            type: string
+            format: date
+      tags:
+        - purple
+      security:
+        - cookieAuth: []
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PersonStats"
+          description: ""
   /api/rpc/rpc_roles/:
     get:
       operationId: rpc_roles_list
@@ -5895,6 +5927,125 @@ components:
           minimum: 0
         comment:
           type: string
+    PersonEditorShare:
+      type: object
+      description: A person's editor documents and pages against all published ones.
+      properties:
+        total_documents:
+          type: integer
+        total_pages:
+          type: integer
+        parts:
+          type: array
+          items:
+            $ref: "#/components/schemas/PersonStatsRole"
+      required:
+        - parts
+        - total_documents
+        - total_pages
+    PersonRoleShare:
+      type: object
+      description: A person's documents and pages in one role against all in that
+        role.
+      properties:
+        key:
+          type: string
+        name:
+          type: string
+        total_documents:
+          type: integer
+        total_pages:
+          type: integer
+        documents:
+          type: integer
+        pages:
+          type: integer
+      required:
+        - documents
+        - key
+        - name
+        - pages
+        - total_documents
+        - total_pages
+    PersonStats:
+      type: object
+      description: Work statistics for one RPC person within a period.
+      properties:
+        start:
+          type: string
+          format: date
+          nullable: true
+        end:
+          type: string
+          format: date
+          nullable: true
+        roles:
+          type: array
+          items:
+            $ref: "#/components/schemas/PersonStatsRole"
+        unique_documents:
+          type: integer
+        unique_published:
+          type: integer
+        unique_enqueued:
+          type: integer
+        labels:
+          type: array
+          items:
+            $ref: "#/components/schemas/PersonStatsLabel"
+        clustered_documents:
+          type: integer
+        editor_share:
+          $ref: "#/components/schemas/PersonEditorShare"
+        role_shares:
+          type: array
+          items:
+            $ref: "#/components/schemas/PersonRoleShare"
+      required:
+        - clustered_documents
+        - editor_share
+        - end
+        - labels
+        - role_shares
+        - roles
+        - start
+        - unique_documents
+        - unique_enqueued
+        - unique_published
+    PersonStatsLabel:
+      type: object
+      description: Number of a person's documents carrying one label.
+      properties:
+        slug:
+          type: string
+        text:
+          type: string
+        color:
+          type: string
+        documents:
+          type: integer
+      required:
+        - color
+        - documents
+        - slug
+        - text
+    PersonStatsRole:
+      type: object
+      description: Documents and pages a person completed in one role.
+      properties:
+        key:
+          type: string
+        name:
+          type: string
+        documents:
+          type: integer
+        pages:
+          type: integer
+      required:
+        - documents
+        - key
+        - name
+        - pages
     Profile:
       type: object
       properties:

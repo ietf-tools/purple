@@ -142,6 +142,8 @@ from .serializers import (
     NameSerializer,
     NestedAssignmentSerializer,
     NotificationSerializer,
+    PersonStatsQuerySerializer,
+    PersonStatsSerializer,
     PublicClusterSerializer,
     PublicQueueItemSerializer,
     PublishRfcSerializer,
@@ -167,6 +169,7 @@ from .serializers import (
     VersionInfoSerializer,
     collect_rfctobe_history,
 )
+from .stats.person import person_stats
 from .stats.rollups import (
     queue_counts_rollup,
     queue_published_rollup,
@@ -387,6 +390,24 @@ class RpcPersonViewSet(
                 {"datatracker_email": "This person is already a team member."}
             )
         serializer.save(datatracker_person=dt_person)
+
+    @extend_schema(
+        operation_id="rpc_person_stats",
+        parameters=[PersonStatsQuerySerializer],
+        responses=PersonStatsSerializer,
+    )
+    @action(detail=True, methods=["get"], url_path="stats")
+    def stats(self, request, pk=None):
+        """Documents and pages the person completed, by role, within a period."""
+        person = self.get_object()
+        query = PersonStatsQuerySerializer(data=request.query_params)
+        query.is_valid(raise_exception=True)
+        data = person_stats(
+            person.pk,
+            query.validated_data.get("start"),
+            query.validated_data.get("end"),
+        )
+        return Response(PersonStatsSerializer(data).data)
 
     @with_rpcapi
     def get_serializer_context(self, rpcapi: rpcapi_client.PurpleApi):
