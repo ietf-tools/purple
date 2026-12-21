@@ -656,11 +656,13 @@ def queue_counts_rollup(
     the time view; "% time blocked" is over the time a doc was in the queue
     during the period.
 
-    Two averages, in weeks: the unblocked time from enqueue to entering final
-    review, over docs entering final review in the period; and the time from
-    enqueue to publication, over docs published in the period. Final review
-    starts at the first ``final_review_editor`` assignment or, before the
-    transition, the first legacy AUTH48 label, whichever is earlier.
+    Three averages, in weeks: the unblocked time from enqueue to entering final
+    review, over docs entering final review in the period; the time in final
+    review, blocked time included, over docs whose final review was done in the
+    period; and the time from enqueue to publication, over docs published in the
+    period. Final review starts at the first ``final_review_editor`` assignment
+    or, before the transition, the first legacy AUTH48 label, whichever is
+    earlier. It is done as dated by :func:`_final_review_done_at_by_doc`.
 
     Also counts, among docs in the queue at the end of the period, those in a
     cluster and, for each label in use, those carrying it at that time. Cluster
@@ -703,6 +705,8 @@ def queue_counts_rollup(
         if d["final_review_started_at"] is not None:
             fr_starts.append(d["final_review_started_at"])
         d["final_review_started_at"] = min(fr_starts, default=None)
+
+    final_review_done_at = _final_review_done_at_by_doc(doc_ids)
 
     # "Gone to edit" = first time with no missing references since enqueue.
     # Missing references = not-received relationships (any era) + legacy MISSREF.
@@ -805,6 +809,7 @@ def queue_counts_rollup(
         label_counts = {label.pk: 0 for label in used_labels}
         pct_sum = 0.0
         to_final_review_seconds: list[float] = []
+        in_final_review_seconds: list[float] = []
         to_publish_seconds: list[float] = []
 
         for d in docs:
@@ -836,6 +841,14 @@ def queue_counts_rollup(
                 to_final_review_seconds.append(
                     max(0.0, (fr - enq).total_seconds() - blocked_before)
                 )
+            fr_done = final_review_done_at.get(d["pk"])
+            if (
+                fr is not None
+                and fr_done is not None
+                and start <= fr_done < eff_end
+                and fr_done > fr
+            ):
+                in_final_review_seconds.append((fr_done - fr).total_seconds())
             gte = d["gone_to_edit"]
             if gte is not None and start <= gte < eff_end:
                 pages_to_edit += gone_pages.get(d["pk"], 0)
@@ -896,6 +909,7 @@ def queue_counts_rollup(
                     else 0.0
                 ),
                 "avg_weeks_to_final_review": _mean_weeks(to_final_review_seconds),
+                "avg_weeks_in_final_review": _mean_weeks(in_final_review_seconds),
                 "avg_weeks_in_queue": _mean_weeks(to_publish_seconds),
                 "docs_in_queue_end": docs_in_queue_end,
                 "docs_in_cluster": docs_in_cluster,
@@ -907,6 +921,56 @@ def queue_counts_rollup(
             }
         )
     return periods
+
+
+def _final_review_done_at_by_doc(doc_ids: list[int]) -> dict[int, datetime.datetime]:
+    """Return when each doc's final review was done, keyed by doc id.
+
+    That is the latest time a ``final_review_editor`` assignment first entered
+    the ``done`` state before publication or, before the transition, the legacy
+    AUTH48-DONE label was applied. Docs with an assigned or in-progress
+    ``final_review_editor`` assignment are left out, as their final review is
+    not done.
+    """
+    HistoricalAssignment = Assignment.history.model
+    # Saves made after an assignment is done add more "done" records, so each
+    # assignment is dated by its first one. Records after publication are
+    # backfilled from the legacy database and do not date the final review.
+    first_done = (
+        HistoricalAssignment.objects.filter(
+            rfc_to_be_id__in=doc_ids,
+            role__slug="final_review_editor",
+            state=Assignment.State.DONE,
+        )
+        .exclude(history_date__gt=models.F("rfc_to_be__published_at"))
+        .values("id", "rfc_to_be_id")
+        .annotate(when=models.Min("history_date"))
+    )
+    done_at: dict[int, datetime.datetime] = {}
+    for row in first_done:
+        doc_id = row["rfc_to_be_id"]
+        if doc_id not in done_at or row["when"] > done_at[doc_id]:
+            done_at[doc_id] = row["when"]
+
+    auth48_done = Label.objects.filter(slug="auth48-done").first()
+    if auth48_done:
+        for doc_id, labels in _label_intervals_by_doc(
+            doc_ids, {auth48_done.pk}
+        ).items():
+            for when, _end in labels[auth48_done.pk]:
+                if when < TRANSITION_DATE and (
+                    doc_id not in done_at or when > done_at[doc_id]
+                ):
+                    done_at[doc_id] = when
+
+    pending = Assignment.objects.filter(
+        rfc_to_be_id__in=doc_ids,
+        role__slug="final_review_editor",
+        state__in=(Assignment.State.ASSIGNED, Assignment.State.IN_PROGRESS),
+    ).values_list("rfc_to_be_id", flat=True)
+    for doc_id in pending:
+        done_at.pop(doc_id, None)
+    return done_at
 
 
 def _mean_weeks(seconds: list[float]) -> float | None:

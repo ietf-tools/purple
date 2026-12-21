@@ -544,6 +544,66 @@ class QueueCountsRollupTests(TestCase):
         assert march["avg_weeks_to_final_review"] == 2.5  # (3 + 2) / 2
         assert june["avg_weeks_to_final_review"] is None
 
+    def test_average_weeks_in_final_review(self):
+        # A: 3 weeks in final review, 1 of them blocked (still counted), done in June.
+        a = self._doc(dt(2026, 5, 25))
+        block_over(a, dt(2026, 6, 8), dt(2026, 6, 15))
+        make_assignment(
+            a,
+            "final_review_editor",
+            [(dt(2026, 6, 1), "in_progress"), (dt(2026, 6, 22), "done")],
+        )
+        # B: entered final review in May, done in June after 2 weeks; a save
+        # after it was done does not move the date.
+        b = self._doc(dt(2026, 5, 18))
+        make_assignment(
+            b,
+            "final_review_editor",
+            [
+                (dt(2026, 5, 25), "in_progress"),
+                (dt(2026, 6, 8), "done"),
+                (dt(2026, 7, 13), "done"),
+            ],
+        )
+        # C: a first final review done in June, but another one still in
+        # progress, so its final review is not done.
+        c = self._doc(dt(2026, 5, 18))
+        make_assignment(
+            c,
+            "final_review_editor",
+            [(dt(2026, 6, 1), "in_progress"), (dt(2026, 6, 15), "done")],
+        )
+        make_assignment(c, "final_review_editor", [(dt(2026, 6, 16), "in_progress")])
+
+        june, july = queue_counts_rollup("month", 2, self.now)
+        assert june["avg_weeks_in_final_review"] == 2.5  # (3 + 2) / 2
+        assert july["avg_weeks_in_final_review"] is None
+
+    def test_legacy_auth48_done_label_ends_final_review(self):
+        auth48 = LabelFactory(slug="auth48")
+        auth48_done = LabelFactory(slug="auth48-done")
+        # D: AUTH48 on Mar 2, AUTH48-DONE on Mar 23 -> 3 weeks, counted in March.
+        d = self._doc(dt(2026, 2, 2))
+        apply_label_over(d, auth48, dt(2026, 3, 2), dt(2026, 3, 23))
+        apply_label_over(d, auth48_done, dt(2026, 3, 23), dt(2026, 4, 1))
+
+        # E: published in March; its final_review_editor assignment was
+        # backfilled as done in June, which does not date its final review.
+        e = self._doc(dt(2026, 2, 2), published_at=dt(2026, 3, 30), slug="published")
+        apply_label_over(e, auth48, dt(2026, 3, 2), dt(2026, 3, 16))
+        apply_label_over(e, auth48_done, dt(2026, 3, 16), dt(2026, 3, 30))
+        make_assignment(
+            e,
+            "final_review_editor",
+            [(dt(2026, 6, 1), "assigned"), (dt(2026, 6, 1), "done")],
+        )
+
+        rollup = queue_counts_rollup("month", 5, self.now)
+        march = next(p for p in rollup if p["label"] == "2026-03")
+        june = next(p for p in rollup if p["label"] == "2026-06")
+        assert march["avg_weeks_in_final_review"] == 2.5  # (3 + 2) / 2
+        assert june["avg_weeks_in_final_review"] is None
+
     def test_pages_use_historical_page_count(self):
         # Pages are read from the history record in effect when the doc entered,
         # not the current value.

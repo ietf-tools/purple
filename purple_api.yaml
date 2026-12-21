@@ -6293,6 +6293,10 @@ components:
           type: number
           format: double
           nullable: true
+        avg_weeks_in_final_review:
+          type: number
+          format: double
+          nullable: true
         avg_weeks_in_queue:
           type: number
           format: double
@@ -6310,6 +6314,7 @@ components:
       required:
         - avg_pct_blocked
         - avg_pct_blocked_all
+        - avg_weeks_in_final_review
         - avg_weeks_in_queue
         - avg_weeks_to_final_review
         - docs_at_start
