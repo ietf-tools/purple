@@ -22,7 +22,7 @@ jobs:
       - name: Setup Node
         uses: actions/setup-node@v7
         with:
-          node-version: 22.x
+          node-version: 26.x
       - name: Generate Markdown
         working-directory: docs
         run: |
