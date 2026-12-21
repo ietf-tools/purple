@@ -253,6 +253,12 @@ const docCountRows: MetricRow[] = [
     format: weeks
   },
   {
+    label: 'Avg time in final review',
+    note: '(incl. blocked time, docs completing final review in period)',
+    get: (p) => p.avgWeeksInFinalReview,
+    format: weeks
+  },
+  {
     label: 'Avg time in queue',
     note: '(RFCs published in period)',
     get: (p) => p.avgWeeksInQueue,
