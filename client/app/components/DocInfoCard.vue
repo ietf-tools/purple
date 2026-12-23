@@ -96,6 +96,11 @@
                     >
                     <span v-if="author.isEditor">(editor)</span>
                   </a>
+                  <Icon
+                    v-if="!author.datatrackerUrl"
+                    name="uil:exclamation-triangle"
+                    class="ml-1 align-text-bottom text-red-600 dark:text-red-400"
+                    title="Datatracker person not found: it may no longer exist" />
                   <div class="text-xs text-gray-500" v-if="author.affiliation">
                     {{ author.affiliation }}
                   </div>

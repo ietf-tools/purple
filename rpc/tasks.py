@@ -7,6 +7,7 @@ from django.utils import timezone
 
 from datatracker.models import Document
 from datatracker.rpcapi import DataTrackerUnavailable, datatracker_api, with_rpcapi
+from datatracker.utils.publication import missing_datatracker_persons
 from purple.crossref import CrossrefError
 from purple.crossref import submit as submit_to_crossref
 from rpc.lifecycle.blocked_assignments import update_block_reasons
@@ -157,6 +158,16 @@ def validate_metadata_task(self, rfc_to_be_id):
 
         repo = GithubRepository(repo_url)
         head_sha = repo.ref  # gets current head + guarantees all files from same ref
+
+        # Checked before the same-SHA shortcut: datatracker can delete a person
+        # after the document was validated.
+        missing_persons = missing_datatracker_persons(rfc_to_be)
+        if missing_persons:
+            status = MetadataValidationResults.Status.FAILED
+            detail = "; ".join(missing_persons)
+            logger.error(detail)
+            _save_metadata_results(rfc_to_be, head_sha, metadata, status, detail)
+            return
 
         # if sha unchanged and status `success`, skip processing
         existing = MetadataValidationResults.objects.filter(
